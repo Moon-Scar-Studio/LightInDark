@@ -31,7 +31,7 @@ internal static class ExileDiagWrapUp
 {
     public static void Prefix()
     {
-        try { LightLogger.LogVerbose("[ExileDiag] WrapUp"); }
+        try { LightLogger.Log("[ExileDiag] WrapUp"); }
         catch { }
     }
 }
@@ -121,7 +121,7 @@ internal static class ExileDiagWatchdog
             string camPos = cam == null ? "null" : cam.transform.position.ToString();
             string playerPos = local == null ? "null" : local.transform.position.ToString();
 
-            LightLogger.LogVerbose($"[ExileDiag] stuck10s impAlive={aliveImp} crewAlive={aliveCrew} dead={dead} dc={dc} overDueToDeath={over} " +
+            LightLogger.Log($"[ExileDiag] 放逐卡住 10s impAlive={aliveImp} crewAlive={aliveCrew} dead={dead} dc={dc} overDueToDeath={over} " +
                             $"shouldCheck={GameManager.Instance?.ShouldCheckForGameEnd} gameState={AmongUsClient.Instance?.GameState} " +
                             $"hudActive={hud != null && hud.gameObject.activeInHierarchy} fullScreen={fs} cam={camPos} player={playerPos}");
         }
