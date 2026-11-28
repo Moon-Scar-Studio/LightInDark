@@ -40,8 +40,7 @@ namespace Light.UI.MainMenu
         {
              new("<color=#ff7518>帆船服</color><color=#ffff00>[广州]</color>", "as-gz.play.fcaugame.cn", 443),
              new("<color=#FFFF00>hvt</color><color=#FF80FF>PIG</color><color=#00FF00>服</color>",  "hvtpigimpostorserver.torv.site", 443),
-             new("","",443)
-
+             new("<color=#E8C36B>星痕[南京]</color>","au.moonscar.cn",443)
         };
 
         private static List<IRegionInfo>? _builtIn;
