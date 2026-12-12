@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.IO;
 using System.Text.Json;
@@ -50,7 +50,7 @@ public static class LightToolManager
     {
         get
         {
-            try { return Path.Combine(BepInEx.Paths.GameRootPath, "Light_Data", "Tools"); }
+            try { return Path.Combine(LightPlugin.DataRoot, "Tools"); }
             catch { return "Light_Data\\Tools"; }
         }
     }
@@ -446,3 +446,4 @@ public static class LightToolManager
     private static string Truncate(string s, int max)
         => string.IsNullOrEmpty(s) ? "" : (s.Length <= max ? s : s.Substring(0, max) + "…");
 }
+

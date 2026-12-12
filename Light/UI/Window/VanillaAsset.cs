@@ -317,7 +317,7 @@ public static class VanillaAsset
                 // 文本预制体只在第一次克隆（它本来就是 DontDestroyOnLoad 的，重进场景还在）
                 if (_standardTextPrefab == null)
                 {
-                    _standardTextPrefab = Object.Instantiate(popUp.GetChild(1).GetComponent<TextMeshPro>(), null);
+                    _standardTextPrefab = Object.Instantiate(popUp.GetChild(1).GetComponent<TextMeshPro>(), (Transform)null);
                     _standardTextPrefab.gameObject.hideFlags = HideFlags.HideAndDontSave;
                     Object.Destroy(_standardTextPrefab.GetComponent<SpriteRenderer>());
                     Object.DontDestroyOnLoad(_standardTextPrefab.gameObject);
@@ -403,7 +403,7 @@ public static class VanillaAsset
                 {
                     try
                     {
-                        _fallbackTextPrefab = Object.Instantiate(src, null);
+                        _fallbackTextPrefab = Object.Instantiate(src, (Transform)null);
                         _fallbackTextPrefab.gameObject.hideFlags = HideFlags.HideAndDontSave;
                         Object.DontDestroyOnLoad(_fallbackTextPrefab.gameObject);
                     }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -46,7 +46,7 @@ public static class BackgroundStore
     // ---- 路径 ----
 
     public static string RootDir =>
-        Path.Combine(BepInEx.Paths.GameRootPath, "Light_Data", "MainBackGround");
+        Path.Combine(LightPlugin.DataRoot, "MainBackGround");
 
     public static string ImageDir => Path.Combine(RootDir, "Image");
     public static string VideoDir => Path.Combine(RootDir, "Video");
@@ -338,3 +338,4 @@ public static class BackgroundStore
         catch { return "—"; }
     }
 }
+

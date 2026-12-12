@@ -925,10 +925,12 @@ public static class BackgroundRenderer
         filter.sharedMesh = CreateUnitQuad();
 
         renderer = go.AddComponent<MeshRenderer>();
-        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
-        renderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+        // Android 的 release 版 il2cpp 可能没有这些 icall（Il2CppInterop 会抛 "ICall ... not resolved"），
+        // 逐个吞掉，渲染效果交给默认值。
+        try { renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; } catch (Exception ex) { LightLogger.LogVerbose("[BackgroundRenderer] shadowCastingMode: " + ex.Message); }
+        try { renderer.receiveShadows = false; } catch (Exception ex) { LightLogger.LogVerbose("[BackgroundRenderer] receiveShadows: " + ex.Message); }
+        try { renderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off; } catch (Exception ex) { LightLogger.LogVerbose("[BackgroundRenderer] lightProbeUsage: " + ex.Message); }
+        try { renderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off; } catch (Exception ex) { LightLogger.LogVerbose("[BackgroundRenderer] reflectionProbeUsage: " + ex.Message); }
 
         var mat = shader != null ? new Material(shader) : null;
         if (mat != null) renderer.sharedMaterial = mat;

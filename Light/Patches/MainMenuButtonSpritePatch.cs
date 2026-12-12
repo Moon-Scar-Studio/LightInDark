@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using BepInEx.Unity.IL2CPP.Utils.Collections;
@@ -20,6 +20,8 @@ namespace Light.Patches;
 public static class MainMenuButtonSpritePatch
 {
     private const byte AlphaThreshold = 8;
+
+    private static bool _androidSpriteSkipLogged = false;
 
     /// <summary>文件名与 MainMenuManager 字段选择器一一对应。</summary>
     private static readonly (string File, Func<MainMenuManager, PassiveButton> Pick)[] Buttons =
@@ -271,6 +273,18 @@ public static class MainMenuButtonSpritePatch
     private static void ReplaceButton(PassiveButton btn, string relativePath,
         bool fitInside = false, float scale = 1f, bool hideExtraRenderers = false)
     {
+#if ANDROID_DISABLED_SPRITE
+        // Android 上贴图替换（Texture2D 逐像素裁剪 + Sprite.Create）会让 il2cpp abort，先整体跳过；
+        // 主菜单保持原版外观，其余模组功能不受影响。
+        if (!_androidSpriteSkipLogged)
+        {
+            _androidSpriteSkipLogged = true;
+            LightLogger.Log("[MainMenuButtonSprite] Android：已跳过按钮贴图替换（先保证可玩）");
+        }
+        return;
+#endif
+        LightPlugin.EnsureIl2CppThread();
+        LightPlugin.Step($"Sprite[{System.Threading.Thread.CurrentThread.ManagedThreadId}/{System.Threading.Thread.CurrentThread.Name}] {relativePath}");
         Texture2D? texture;
         int minX, minY, width, height;
 
@@ -834,3 +848,4 @@ public static class MainMenuButtonSpritePatch
         parent.transform.FindChild(childName)?.gameObject.SetActive(false);
     }
 }
+

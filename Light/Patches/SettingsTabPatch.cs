@@ -465,7 +465,7 @@ public static class SettingsTabPatch
     {
         try
         {
-            var go = Object.Instantiate(_rowTemplate!, null);
+            var go = Object.Instantiate(_rowTemplate!, (Transform)null);
             go.name = $"LightOption_{info.Label}";
             go.transform.SetParent(_lightTabContent!.transform);
             go.transform.localScale = Vector3.one;
