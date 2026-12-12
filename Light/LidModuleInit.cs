@@ -9,6 +9,7 @@ internal static class LidModuleInit
     [ModuleInitializer]
     internal static void Init()
     {
+#if ANDROID
         try
         {
             File.WriteAllText(
@@ -19,6 +20,7 @@ internal static class LidModuleInit
         {
             // ignored
         }
+#endif
     }
 }
 

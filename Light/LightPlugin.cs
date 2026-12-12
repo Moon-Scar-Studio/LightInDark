@@ -107,7 +107,7 @@ public partial class LightPlugin : BasePlugin
             Log.LogInfo("[LID] step: settings loaded");
 
             Log.LogInfo("[LID] step: before PatchAll");
-            PatchAllInstrumented(); // 鸿蒙
+            PatchAllInstrumented(Harmony); // 鸿蒙
             //Harmony.PatchAll();
             Log.LogInfo("[LID] step: after PatchAll");
 
@@ -119,7 +119,7 @@ public partial class LightPlugin : BasePlugin
                 Log.LogError($"VM json 加载失败。具体异常请查看Light.log。"); // 这将是重大问题。写版本号。
             Step("after version");
             Log.LogInfo("[LID] step: after version");
-            LoadCommand(); // 加载指令。
+            LoadCommand(Harmony); // 加载指令。
             Step("after LoadCommand");
             try { LightOptionsRegistry.Register(); } // 注册设置Tab块。
             catch (Exception ex) { LightLogger.LogError("[LightPlugin.Load] 设置页签注册失败（Android 继续）", ex); }
@@ -183,6 +183,7 @@ public partial class LightPlugin : BasePlugin
 #endif
             RpcDefinitions.OnFreeChatStateChanged += show => ShowChatPatch.NeedShowFreeChat = show; // 不知道喵呜写的。
             Log.LogInfo("[LID] step: before cursor");
+            AddCursorComponent(); // 鼠标。
             Step("before RegisterShowModStamp");
             RegisterShowModStampOnMainMenu(); // MOD STAMPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP
             Step("after RegisterShowModStamp");
@@ -210,8 +211,9 @@ public partial class LightPlugin : BasePlugin
 
             Log.LogInfo("[LID] step: before news");
 #if ANDROID
-            LightLogger.LogWarning("[Load] Android：跳过音乐播放器初始化（先保证可玩）");
+            LightLogger.LogWarning("[Load] Android：跳过新闻与音乐播放器初始化（先保证可玩）");
 #else
+            NewsManager.LoadNews();
             InitializeMusicPlayer();
 #endif
             Log.LogInfo($"模组 {Name} v{Version} 已加载！");
@@ -353,19 +355,33 @@ public partial class LightPlugin : BasePlugin
     /// <summary>Android 调试：把步骤同时写到文件，避免 logcat 丢失。</summary>
     public static void Step(string name)
     {
+#if ANDROID
         try { System.IO.File.AppendAllText("/data/user/0/com.moonscar.augame/files/lid_steps.txt", DateTime.Now.ToString("HH:mm:ss.fff") + "  " + name + "\n"); } catch { }
+#endif
         try { StaticLog?.LogInfo("[LID] step: " + name); } catch { }
     }
 
     /// <summary>Android 调试：逐个 patch 打日志；UI 类补丁排到最后，避免补丁期间就有后台 worker 跑起来。</summary>
-    private static void PatchAllInstrumented()
+    private static void PatchAllInstrumented(Harmony harmony)
     {
-        var harmony = new Harmony("light.android.patchall");
         var asm = typeof(LightPlugin).Assembly;
         int n = 0, failed = 0;
 
+        Type[] allTypes;
+        try
+        {
+            allTypes = asm.GetTypes();
+        }
+        catch (System.Reflection.ReflectionTypeLoadException ex)
+        {
+            var loaded = new List<Type>();
+            foreach (var t in ex.Types) if (t != null) loaded.Add(t);
+            allTypes = loaded.ToArray();
+            LightLogger.LogWarning($"[PatchAll] 部分类型加载失败，已跳过 {ex.Types.Length - allTypes.Length} 个：{ex.Message}");
+        }
+
         var types = new List<Type>();
-        foreach (var type in asm.GetTypes())
+        foreach (var type in allTypes)
         {
             bool isPatch = type.GetCustomAttributes(typeof(HarmonyPatch), true).Length > 0;
             if (!isPatch)
@@ -453,11 +469,10 @@ public partial class LightPlugin : BasePlugin
         catch { }
         return result;
     }
-    private static void LoadCommand()
+    private static void LoadCommand(Harmony harmony)
     {
         try
         {
-            var harmony = new Harmony("Light.cmd.harmony");
             Step("LoadCommand: harmony ok");
             var orig = AccessTools.Method(typeof(ChatController), "SendChat");
             Step("LoadCommand: method=" + (orig != null));

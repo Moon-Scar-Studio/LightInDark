@@ -21,7 +21,9 @@ public static class MainMenuButtonSpritePatch
 {
     private const byte AlphaThreshold = 8;
 
+#if ANDROID
     private static bool _androidSpriteSkipLogged = false;
+#endif
 
     /// <summary>文件名与 MainMenuManager 字段选择器一一对应。</summary>
     private static readonly (string File, Func<MainMenuManager, PassiveButton> Pick)[] Buttons =
@@ -273,7 +275,7 @@ public static class MainMenuButtonSpritePatch
     private static void ReplaceButton(PassiveButton btn, string relativePath,
         bool fitInside = false, float scale = 1f, bool hideExtraRenderers = false)
     {
-#if ANDROID_DISABLED_SPRITE
+#if ANDROID
         // Android 上贴图替换（Texture2D 逐像素裁剪 + Sprite.Create）会让 il2cpp abort，先整体跳过；
         // 主菜单保持原版外观，其余模组功能不受影响。
         if (!_androidSpriteSkipLogged)

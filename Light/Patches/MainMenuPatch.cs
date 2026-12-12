@@ -1273,11 +1273,10 @@ public static class MainMenuPatch
             try { AppearanceSettings.Save(); }
             catch (Exception ex) { LightLogger.LogWarning($"[MainMenu] 保存样式失败：{ex.Message}"); }
 
-            LightLogger.Log($"[MainMenu] 主界面样式 → {style}");
 #if ANDROID
             // Android：LoadScene 重载会在 Dobby hook 上踩到非法指令（SIGILL），先不重载；
             // 当前菜单已经按样式替换过贴图，直接生效即可。
-            LightLogger.LogWarning("[MainMenu] Android：跳过场景重载（样式已就地生效）");
+            LightLogger.LogWarning($"[MainMenu] Android：跳过场景重载（样式 {style} 已就地生效）");
             try { MainMenuButtonStyler.Apply(force: true); } catch (Exception ex) { LightLogger.LogWarning($"[MainMenu] 就地应用样式失败：{ex.Message}"); }
 #else
             LightLogger.Log($"[MainMenu] 主界面样式 → {style}，即将重载 MainMenu 场景");
