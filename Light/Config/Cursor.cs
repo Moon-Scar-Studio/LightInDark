@@ -10,11 +10,25 @@ namespace Light.Config;
 public static class Cursor
 {
     public static int Index { get; private set; }
+    // Android 调试：静态构造第一行就打日志（静态字段初始化在 ctor 体之前）
+    private static readonly bool _probe = Probe();
+    private static bool Probe()
+    {
+        try { LightPlugin.Step("Cursor: static init begin"); } catch { }
+        return true;
+    }
+
     private static string ConfigPath => Path.Combine(LightPlugin.LightUserDataPath, "Cursor.json");
     private const int DefaultCursorIndex = 1;
     private const int CursorSize = 32;
+#if ANDROID
+    // Android 上光标贴图加载会在静态构造里崩（先置空，等功能验证后再做懒加载）
+    private static readonly Texture2D? Cur_1 = null;
+    private static readonly Texture2D? Cur_2 = null;
+#else
     private static readonly Texture2D? Cur_1 = LoadCursorTexture("Cursor/1.png");
     private static readonly Texture2D? Cur_2 = LoadCursorTexture("Cursor/2.png");
+#endif
 
     public static void Initialize()
     {
@@ -73,6 +87,19 @@ public static class Cursor
     }
 
     private static Texture2D? LoadCursorTexture(string path)
+    {
+        try
+        {
+            return LoadCursorTextureCore(path);
+        }
+        catch (Exception ex)
+        {
+            LightLogger.LogWarning($"[Cursor] 加载光标贴图失败（Android 上可能没有资源）：{path} -> {ex.Message}");
+            return null;
+        }
+    }
+
+    private static Texture2D? LoadCursorTextureCore(string path)
     {
         Texture2D? source = ResourceHelper.LoadTexture(path);
         if (source == null)

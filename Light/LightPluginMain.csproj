@@ -1,6 +1,7 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-        <TargetFramework>net6.0</TargetFramework>
+        <TargetFramework Condition="'$(LIGHT_ANDROID)' != '1'">net6.0</TargetFramework>
+        <TargetFramework Condition="'$(LIGHT_ANDROID)' == '1'">net10.0</TargetFramework>
         <LangVersion>latest</LangVersion>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
@@ -58,7 +59,8 @@
 	</ItemGroup>
     <Target Name="AddGameReferences" BeforeTargets="ResolveAssemblyReferences">
         <ItemGroup>
-            <_LibDlls Include="..\Libs\*.dll" Exclude="..\Libs\netstandard.dll" />
+            <_LibDlls Condition="'$(LIGHT_ANDROID)' != '1'" Include="..\Libs\*.dll" Exclude="..\Libs\netstandard.dll" />
+            <_LibDlls Condition="'$(LIGHT_ANDROID)' == '1'" Include="..\LibsAndroid\*.dll" />
             <Reference Include="@(_LibDlls->'%(FileName)')">
                 <HintPath>%(FullPath)</HintPath>
                 <Private>false</Private>
@@ -66,8 +68,11 @@
     
         </ItemGroup>
     </Target>
-	<PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
-		<DefineConstants>WINDOWS</DefineConstants>
+	<PropertyGroup Condition="'$(OS)' == 'Windows_NT' and '$(LIGHT_ANDROID)' != '1'">
+		<DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
+	</PropertyGroup>
+	<PropertyGroup Condition="'$(LIGHT_ANDROID)' == '1'">
+		<DefineConstants>$(DefineConstants);ANDROID</DefineConstants>
 	</PropertyGroup>
 	<Target Name="CustomCopyToOutput" AfterTargets="Build">
 		<PropertyGroup>

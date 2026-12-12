@@ -182,7 +182,11 @@ public static class CosmicAddonLoader
     {
         if (_loaded) return;
         _loaded = true;
-
+#if ANDROID
+        // Android：自定义装扮的 Sprite 生成/注入会在加载页让 il2cpp abort，先跳过（装扮功能后续单独适配）。
+        LightLogger.LogWarning("[CosmicAddons] Android：暂不加载自定义装扮（先保证可玩）");
+        return;
+#endif
         try
         {
             // Built-in packs use the same parser and stable IDs as external ZIPs.

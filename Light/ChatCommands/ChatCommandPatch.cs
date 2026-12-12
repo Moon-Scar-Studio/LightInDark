@@ -13,7 +13,9 @@ using LightInDark.Game;
 using LightInDark.Roles;
 using LightInDark.RPCs;
 using LightInDark.Utilities;
+#if !ANDROID
 using Steamworks;
+#endif
 using System;
 using System.Linq;
 using System.Linq.Expressions;

@@ -35,7 +35,7 @@ internal static class ReplayLobbyButton
             var tpl = FindTemplate(out var template);
             if (tpl == null) { LightLogger.LogWarning("[ReplayLobbyButton] 找不到可克隆的原版按钮"); return; }
 
-            _btn = UnityEngine.Object.Instantiate(template, null);
+            _btn = UnityEngine.Object.Instantiate(template, (Transform)null);
             _btn.name = "LightReplayButton";
 
             // ⚠️⚠️ 2026-10-06 用户报「复盘按钮和设置按钮重叠了，位置压根没变」——

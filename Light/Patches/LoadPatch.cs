@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Collections;
 using System.Collections.Generic;
@@ -553,7 +553,7 @@ public static class LoadPatch
     /// （和既有的 <c>Light_Data\MainBackGround</c> 同一层，属于"模组自带的数据"）。
     /// </summary>
     public static string ToolsDir =>
-        Path.Combine(BepInEx.Paths.GameRootPath, "Light_Data", "Tools");
+        Path.Combine(LightPlugin.DataRoot, "Tools");
 
     /// <summary>没有就建一个。返回目录是否可用。</summary>
     private static void EnsureToolsDir()
@@ -1305,7 +1305,7 @@ public static class LoadPatch
 
     private static TextMeshPro CreateText(SplashManager instance, string name, Vector3 pos, FontStyles style, float fontSizeScale, TextAlignmentOptions align)
     {
-        var tmp = UnityEngine.Object.Instantiate(instance.errorPopup.InfoText, null);
+        var tmp = UnityEngine.Object.Instantiate(instance.errorPopup.InfoText, (Transform)null);
         tmp.name = name;
         tmp.transform.localPosition = pos;
         tmp.fontStyle = style;

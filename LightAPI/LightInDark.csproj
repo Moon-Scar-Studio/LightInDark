@@ -1,6 +1,7 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<TargetFramework>net6.0</TargetFramework>
+		<TargetFramework Condition="'$(LIGHT_ANDROID)' != '1'">net6.0</TargetFramework>
+	<TargetFramework Condition="'$(LIGHT_ANDROID)' == '1'">net10.0</TargetFramework>
 		<LangVersion>latest</LangVersion>
 		<DebugType>embedded</DebugType>
 		<VersionPrefix>1.0.0</VersionPrefix>
@@ -19,7 +20,7 @@
 	<ItemGroup>
 	  <None Include="..\Light\.editorconfig" Link=".editorconfig" />
 	</ItemGroup>
-	<ItemGroup>
+	<ItemGroup Condition="'$(LIGHT_ANDROID)' != '1'">
 		<Reference Include="..\Libs\0Harmony.dll" />
 		<Reference Include="..\Libs\AddressablesPlayAssetDelivery.dll" />
 		<Reference Include="..\Libs\AmongUsCaching.dll" />
@@ -174,6 +175,18 @@
 		<Reference Include="..\Libs\WasmDisassembler.dll" />
 		<Reference Include="..\Libs\__Generated.dll" />
 	</ItemGroup>
+	<Target Name="AddAndroidReferences" BeforeTargets="ResolveAssemblyReferences" Condition="'$(LIGHT_ANDROID)' == '1'">
+	  <ItemGroup>
+	    <_AndroidLib Include="..\LibsAndroid\*.dll" />
+	    <Reference Include="@(_AndroidLib->'%(FileName)')">
+	      <HintPath>%(FullPath)</HintPath>
+	      <Private>false</Private>
+	    </Reference>
+	  </ItemGroup>
+	</Target>
+	<PropertyGroup Condition="'$(LIGHT_ANDROID)' == '1'">
+	  <DefineConstants>$(DefineConstants);ANDROID</DefineConstants>
+	</PropertyGroup>
 
 
     <Target Name="CopyToLibs" AfterTargets="Build">

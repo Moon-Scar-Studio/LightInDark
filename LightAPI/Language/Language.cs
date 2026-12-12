@@ -20,7 +20,12 @@ public static class Language
     {
         try
         {
+#if ANDROID
+            // Android：BaseDirectory 是 "/"，只读；语言文件放应用可写目录。
+            _langFolder = Path.Combine(UnityEngine.Application.persistentDataPath, "Light_Data", "Language");
+#else
             _langFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Language");
+#endif
         }
         catch (Exception ex)
         {

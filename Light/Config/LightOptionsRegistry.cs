@@ -1,4 +1,4 @@
-using Light.Patches;
+﻿using Light.Patches;
 using LightInDark.Core;
 using System;
 using System.Collections.Generic;
@@ -43,6 +43,7 @@ internal class LightOptionsRegistry
         _reg = true;
 
         var s = LightPlugin.LightSettingsData ??= new LightSettings.LightSettingsData();
+        LightPlugin.Step("OptionsReg: settings ok");
 
         _unlockAll = SettingsTabPatch.AddToggleButton(
             "解锁所有装扮", s.UnlockAllCosmic, on =>
@@ -64,6 +65,7 @@ internal class LightOptionsRegistry
             }, "不显示任何人的装扮"
             );
         _reloadConfig = SettingsTabPatch.AddActionButton("重载配置",()=>{ LightSettings.ReloadConfig(); },"手动重载配置");
+        LightPlugin.Step("OptionsReg: after reloadConfig");
 
         // ⚠️ 2026-11-03 用户："把 options 里面的那个主界面样式删掉" ✓
         //   → 样式入口**只保留主菜单 LightScreen 里那一个** ✓（这里不再有 ✓）
@@ -76,6 +78,8 @@ internal class LightOptionsRegistry
                 LightSettings.Save(cur);
                 LightSettings.ReloadConfig();
             });
+        LightPlugin.Step("OptionsReg: after taskPanel");
+        LightPlugin.Step("OptionsReg: before cursor add");
         _cursorIdx = SettingsTabPatch.AddSelectorButton("鼠标样式", ["不使用MOD光标", "全家福", "全家福2"], Cursor.Index,
          idx => 
          {
@@ -85,6 +89,7 @@ internal class LightOptionsRegistry
              LightLogger.LogWarning($"[LightOptions] 切换鼠标样式失败（idx={idx}，结果={(result == null ? "null：贴图未加载" : "false：索引非法")}），把显示回滚成实际值");
              SyncFromSettings();
          });
+        LightPlugin.Step("OptionsReg: after cursor");
 
         _autoCheckUpdate = SettingsTabPatch.AddToggleButton(
             "自动检查更新", s.AutoCheckUpdate, on =>
@@ -157,14 +162,18 @@ internal class LightOptionsRegistry
                 LightSettings.Save(cur);
                 LightSettings.ReloadConfig();
             }, "等待玩家握手完成的最长时间，1~60 秒；超时按验证失败处理");
+        LightPlugin.Step("OptionsReg: after handshakeTimeout");
 
         // ⚠️ MCI 注册**不做成设置项**（用户决定：之后自研 MCI 时另行实现）。
         //    在自研方案落地前，LightPlugin.Load 里那一行保持注释状态 ——
         //    一旦注册 GUID，开房会切到 Tags.HostModdedGame(25)，而只有官方服务器
         //    和匹配器实现了它，私服和本地游戏会直接「创建游戏连线区失败」
+        LightPlugin.Step("OptionsReg: before LightTabOpened");
         SettingsTabPatch.LightTabOpened += SyncFromSettings;
 
+        LightPlugin.Step("OptionsReg: before ApplyHudLayout");
         ApplyHudLayout(s);
+        LightPlugin.Step("OptionsReg: done");
     }
 
     /// <summary>把 HUD 布局设置写到运行时（HudGrid 每帧排版读取）。</summary>
@@ -229,3 +238,4 @@ internal class LightOptionsRegistry
         btn.ValueText = options[index];
     }
 }
+
