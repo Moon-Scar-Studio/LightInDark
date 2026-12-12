@@ -117,7 +117,7 @@ namespace LightInDark.Visual
             var ids = new List<byte>(_layers.Keys);
             foreach (var id in ids)
             {
-                var control = Player.Get(id)?.Control;
+                var control = FindControl(id);
                 if (control != null) Pop(control, tag);
                 else _layers.Remove(id);
             }
@@ -138,7 +138,7 @@ namespace LightInDark.Visual
             var ids = new List<byte>(_layers.Keys);
             foreach (var id in ids)
             {
-                var control = Player.Get(id)?.Control;
+                var control = FindControl(id);
                 if (control == null) { _layers.Remove(id); continue; }
                 ApplyTop(control);
             }
@@ -158,16 +158,43 @@ namespace LightInDark.Visual
             var ids = new List<byte>(_layers.Keys);
             foreach (var id in ids)
             {
-                var control = Player.Get(id)?.Control;
+                var control = FindControl(id);
                 if (control != null)
                 {
                     try { ApplyDefault(control); } catch { }
                 }
             }
             _layers.Clear();
+            _logged.Clear();     // 换局后同一 PlayerId 的诊断日志要能重新打
         }
 
         // ---- 内部 ----
+
+        /// <summary>
+        /// 按 PlayerId 找玩家：优先模组玩家表，表为空时回退原版玩家列表。
+        /// 客户端不跑 `RoleManager.SelectRoles`，模组 Player 表可能一直是空的，
+        /// 只查表会导致外观层找不到目标、永远无法恢复。
+        /// </summary>
+        private static PlayerControl FindControl(byte id)
+        {
+            try
+            {
+                var fromTable = Player.Get(id)?.Control;
+                if (fromTable != null) return fromTable;
+            }
+            catch { }
+
+            try
+            {
+                foreach (var pc in PlayerControl.AllPlayerControls)
+                {
+                    if (pc != null && pc.PlayerId == id) return pc;
+                }
+            }
+            catch { }
+
+            return null;
+        }
 
         private static void ApplyTop(PlayerControl control)
         {
@@ -193,15 +220,20 @@ namespace LightInDark.Visual
         private static void ApplyDefault(PlayerControl control)
         {
             var data = control.Data;
-            var def = data?.DefaultOutfit;
-            if (def == null) return;
+            var def = data != null ? data.DefaultOutfit : null;
 
             try
             {
-                var cosmetics = control.cosmetics;
-                if (cosmetics != null && cosmetics.nameText != null)
-                    cosmetics.nameText.gameObject.SetActive(true);
-                control.RawSetName(def.PlayerName);
+                // 名字容器必须先恢复，否则哪怕装扮正常也一直看不见名字
+                SetNameVisible(control, true);
+
+                string name = data != null && !string.IsNullOrEmpty(data.PlayerName)
+                    ? data.PlayerName
+                    : def != null ? def.PlayerName : null;
+                if (!string.IsNullOrEmpty(name)) control.RawSetName(name);
+
+                if (def == null) return;
+
                 control.RawSetColor(def.ColorId);
                 control.RawSetHat(def.HatId, def.ColorId);
                 control.RawSetSkin(def.SkinId, def.ColorId);
@@ -212,6 +244,31 @@ namespace LightInDark.Visual
             {
                 LightLogger.LogWarning($"[OutfitStack.ApplyDefault] {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// 显示 / 隐藏名字。
+        /// `nameTextContainer` 是名字的整体容器（含背景与阴影），`nameText` 只是文字本身，
+        /// 两层都处理才能既藏干净、又能完整恢复。
+        /// </summary>
+        private static void SetNameVisible(PlayerControl control, bool visible)
+        {
+            var cosmetics = control.cosmetics;
+            if (cosmetics == null) return;
+
+            try
+            {
+                if (cosmetics.nameTextContainer != null)
+                    cosmetics.nameTextContainer.SetActive(visible);
+            }
+            catch { }
+
+            try
+            {
+                if (cosmetics.nameText != null)
+                    cosmetics.nameText.gameObject.SetActive(visible);
+            }
+            catch { }
         }
 
         /// <summary>
@@ -246,12 +303,10 @@ namespace LightInDark.Visual
             {
                 // 名字：原版每帧会把 nameText 重置成 Data.PlayerName，
                 // 只 RawSetName("") 会被立刻覆盖，必须直接隐藏名字容器
-                var cosmetics = control.cosmetics;
                 if (layer.Name != null)
                 {
                     bool hide = layer.Name.Length == 0;
-                    if (cosmetics != null && cosmetics.nameText != null)
-                        cosmetics.nameText.gameObject.SetActive(!hide);
+                    SetNameVisible(control, !hide);
                     control.RawSetName(hide ? "" : layer.Name);
                 }
                 if (layer.ColorId >= 0) control.RawSetColor(layer.ColorId);

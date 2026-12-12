@@ -12,9 +12,10 @@ namespace LightInDark.Visual
     ///
     /// 设计要点：
     ///   · **状态**在本地维护（`_global` 全场开关 + `_single` 单人开关集合），外观由 <see cref="OutfitStack"/> 落地；
-    ///   · **同步**：房主本地先落地再把状态广播给其他客户端，非房主只本地落地（房主是唯一真相）；
+    ///   · **同步**：发起端本地先落地再把状态广播给其他客户端，接收端只落地不转发；
     ///   · **恢复**靠外观栈按标签弹出，弹空后回原版默认外观，不依赖"入栈前快照"；
-    ///   · 全场开关关闭时额外清一遍所有残留层，避免玩家离开/换局后层留在旧 PlayerId 上。
+    ///   · 玩家遍历一律用原版 `PlayerControl.AllPlayerControls` —— 客户端不跑 `RoleManager.SelectRoles`，
+    ///     模组玩家表可能整局为空，只查表会导致"技能放了但没人变黑"。
     /// </summary>
     public static class PlayerAppearance
     {
@@ -41,13 +42,15 @@ namespace LightInDark.Visual
         private static RemoteProcess<(byte, bool)>? _rpcAll;
         private static RemoteProcess<(byte, bool, string)>? _rpcOne;
 
-        /// <summary>全场小黑人是否开启（本地状态，房主广播后各端一致）。</summary>
+        /// <summary>全场小黑人是否开启（本地状态，广播后各端一致）。</summary>
         public static bool IsGlobalAnonymous => _global;
 
         /// <summary>这个玩家现在是不是小黑人（全场开启，或身上有任一层匿名外观）。</summary>
-        public static bool IsAnonymous(Player player)
+        public static bool IsAnonymous(Player player) => IsAnonymous(player?.Control);
+
+        /// <summary>这个玩家现在是不是小黑人（不看模组玩家表）。</summary>
+        public static bool IsAnonymous(PlayerControl control)
         {
-            var control = player?.Control;
             if (control == null) return false;
             if (_global) return true;
             if (_single.Contains(control.PlayerId)) return true;
@@ -79,7 +82,7 @@ namespace LightInDark.Visual
         /// <summary>全场开关。发起端先落地再广播；接收端只落地不转发。</summary>
         public static void SetAnonymousAll(bool enabled, bool broadcast = true)
         {
-            var local = Player.LocalPlayer?.Control;
+            var local = PlayerControl.LocalPlayer;
             byte owner = enabled && local != null ? local.PlayerId : byte.MaxValue;
 
             ApplyGlobalLocal(enabled, owner);
@@ -96,7 +99,12 @@ namespace LightInDark.Visual
         public static void DropIfOwnerGone()
         {
             if (!_global || _globalOwner == byte.MaxValue) return;
-            if (Player.Get(_globalOwner) != null) return;
+
+            // 玩家列表尚未建立时不能当作"施法者已离开"，否则会误关效果
+            var controls = AllControls();
+            if (controls.Count == 0) return;
+
+            if (FindControl(_globalOwner) != null) return;
 
             ApplyGlobalLocal(false, byte.MaxValue);
         }
@@ -107,8 +115,12 @@ namespace LightInDark.Visual
         /// </summary>
         public static void SetAnonymous(Player player, bool enabled,
                                         string tag = SingleTag, bool broadcast = true)
+            => SetAnonymous(player?.Control, enabled, tag, broadcast);
+
+        /// <summary>单个玩家开关（不看模组玩家表）。</summary>
+        public static void SetAnonymous(PlayerControl control, bool enabled,
+                                        string tag = SingleTag, bool broadcast = true)
         {
-            var control = player?.Control;
             if (control == null || string.IsNullOrEmpty(tag)) return;
 
             ApplySingleLocal(control.PlayerId, enabled, tag);
@@ -120,11 +132,13 @@ namespace LightInDark.Visual
         // =====================================================================
 
         /// <summary>低频兜底：全场开关与栈状态不一致时补齐（换装 / 会议 / 重连后）。</summary>
-        public static void EnsureApplied(Player player)
+        public static void EnsureApplied(Player player) => EnsureApplied(player?.Control);
+
+        /// <summary>低频兜底（不看模组玩家表）。</summary>
+        public static void EnsureApplied(PlayerControl control)
         {
             try
             {
-                var control = player?.Control;
                 if (control == null) return;
 
                 if (_global)
@@ -143,6 +157,12 @@ namespace LightInDark.Visual
             {
                 LightLogger.LogWarning($"[PlayerAppearance] EnsureApplied 失败: {ex.Message}");
             }
+        }
+
+        /// <summary>对所有当前玩家做一次兜底（客户端玩家表为空时也能生效）。</summary>
+        public static void EnsureAllApplied()
+        {
+            foreach (var control in AllControls()) EnsureApplied(control);
         }
 
         /// <summary>换局 / 离开：清空全部外观层并复位状态（各端各自清理，不广播）。</summary>
@@ -164,11 +184,9 @@ namespace LightInDark.Visual
             _globalOwner = enabled ? owner : byte.MaxValue;
 
             int total = 0, applied = 0;
-            foreach (var player in Player.AllPlayers)
+            foreach (var control in AllControls())
             {
                 total++;
-                var control = player?.Control;
-                if (control == null) continue;
                 try
                 {
                     if (enabled) OutfitStack.Push(control, CreateAnonymousLayer(GlobalTag));
@@ -195,15 +213,53 @@ namespace LightInDark.Visual
             if (enabled) _single.Add(playerId);
             else _single.Remove(playerId);
 
-            var control = Player.Get(playerId)?.Control;
+            var control = FindControl(playerId);
             if (control == null) return;
 
             try
             {
-                if (enabled) OutfitStack.Push(control, CreateAnonymousLayer(tag));
+                if (enabled) OutfitStack.Push(control, CreateAnonymousLayer(tag, AnonymousPriority));
                 else OutfitStack.Pop(control, tag);
             }
             catch { }
+        }
+
+        // =====================================================================
+        //  玩家查找
+        // =====================================================================
+
+        /// <summary>
+        /// 当前所有玩家（原版列表）。
+        /// 客户端不跑 `RoleManager.SelectRoles`，模组玩家表可能整局为空 ——
+        /// 外观落地不能依赖它。
+        /// </summary>
+        private static List<PlayerControl> AllControls()
+        {
+            var list = new List<PlayerControl>();
+            try
+            {
+                foreach (var pc in PlayerControl.AllPlayerControls)
+                {
+                    if (pc != null && pc.Data != null) list.Add(pc);
+                }
+            }
+            catch (Exception ex)
+            {
+                LightLogger.LogWarning($"[PlayerAppearance] 遍历玩家失败: {ex.Message}");
+            }
+            return list;
+        }
+
+        /// <summary>按 PlayerId 找玩家：优先原版列表，模组表只作兜底。</summary>
+        private static PlayerControl FindControl(byte playerId)
+        {
+            foreach (var pc in AllControls())
+            {
+                if (pc.PlayerId == playerId) return pc;
+            }
+
+            try { return Player.Get(playerId)?.Control; } catch { }
+            return null;
         }
 
         // =====================================================================

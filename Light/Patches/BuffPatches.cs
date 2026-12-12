@@ -62,8 +62,8 @@ public static class BuffPatches
 
             PlayerAppearance.DropIfOwnerGone();
 
-            foreach (var player in Player.AllPlayers)
-                PlayerAppearance.EnsureApplied(player);
+            // 用原版玩家列表：客户端不跑 SelectRoles，模组玩家表可能整局为空
+            PlayerAppearance.EnsureAllApplied();
         }
         catch
         {
