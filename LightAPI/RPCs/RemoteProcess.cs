@@ -199,7 +199,10 @@ public class RemoteProcess<T>
         LightLogger.Log($"[RemoteProcess] 已注册 {name} （参数 {typeof(T).Name} ✓）");
     }
 
-    /// <summary>发送到所有客户端，并在本地立即执行一次 ✓</summary>
+    /// <summary>
+    /// 发送到所有客户端（**只做网络发送，不在本地执行** ✓）。
+    /// 需要发起端也生效时，调用方必须自己先调一次本地逻辑。
+    /// </summary>
     public void Invoke(T arg, bool reliable = true)
     {
         try { CustomRPC.Send(Name, w => RpcSerializer.Write(w, arg), reliable); }

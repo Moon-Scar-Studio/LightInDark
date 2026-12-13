@@ -112,7 +112,24 @@ namespace LightInDark.Game
         {
             try
             {
-                return _entities.OfType<Player>().FirstOrDefault(p => p.Control.PlayerId == playerId);
+                var existing = _entities.OfType<Player>().FirstOrDefault(p => p.Control.PlayerId == playerId);
+                if (existing != null) return existing;
+
+                // 玩家表是开局快照：局中新增的假人等不会自动入表，这里按需补建（与 Initialize 同样注册）
+                foreach (var pc in PlayerControl.AllPlayerControls)
+                {
+                    if (pc == null || pc.PlayerId != playerId) continue;
+
+                    // 死亡/断线的实体会被 Update 每帧清理，补建只会反复重建并刷事件订阅
+                    if (pc.Data == null || pc.Data.IsDead || pc.Data.Disconnected) return null;
+
+                    var player = new Player(pc);
+                    RegisterEntity(player, this);
+                    LightLogger.Log($"[GameManager] 按需补建 Player {playerId}（局中新增对象）");
+                    return player;
+                }
+
+                return null;
             }
             catch (Exception ex)
             {

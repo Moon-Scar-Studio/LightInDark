@@ -306,7 +306,9 @@ namespace LightInDark.RPCs
             try
             {
                 if (player == null || player.Data.IsDead) return;
-                player.RpcMurderPlayer(player, true);
+                // 自杀不能走原版 RpcMurderPlayer：它在本端先执行一次，广播回来又执行一次 → 两次死亡动画。
+                // 本 RPC 本身全端同步，各端本地执行一次即可。
+                player.MurderPlayer(player, MurderResultFlags.Succeeded);
                 EventTriggers.OnPlayerSuicide(player, state, playerState, needLog);
                 LightPlayerDataManager.SetDeath(player.PlayerId, playerState, player.PlayerId,
                     LightPlayerDataManager.CurrentMeetingNumber, causeId);
@@ -339,7 +341,9 @@ namespace LightInDark.RPCs
             try
             {
                 if (killer == null || victim == null) return;
-                killer.RpcMurderPlayer(victim, true);
+                // 本方法已是全端同步的 LidRPC：每端本地执行一次即可。
+                // 再调原版 RpcMurderPlayer 会让每个客户端各自广播一次 → 重复击杀/多具尸体。
+                killer.MurderPlayer(victim, MurderResultFlags.Succeeded);
                 EventTriggers.OnPlayerMurder(killer, victim, state);
                 LightPlayerDataManager.SetDeath(victim.PlayerId, state, killer.PlayerId,
                     LightPlayerDataManager.CurrentMeetingNumber, causeId, extraCauseId);
@@ -401,9 +405,27 @@ namespace LightInDark.RPCs
                 if (pc != null && pc.PlayerId == playerId && pc.Data != null && pc.Data.IsDead)
                 {
                     pc.Revive();
+                    ClearBodies(playerId);
                     LightLogger.Log($"[RPC] {pc.name} 已复活");
                     break;
                 }
+        }
+
+        /// <summary>清掉这个玩家留下的尸体（原版 Revive 不会清，复活后地上会一直躺着）。</summary>
+        private static void ClearBodies(byte playerId)
+        {
+            try
+            {
+                foreach (var body in UnityEngine.Object.FindObjectsOfType<DeadBody>())
+                {
+                    if (body == null || body.ParentId != playerId) continue;
+                    UnityEngine.Object.Destroy(body.gameObject);
+                }
+            }
+            catch (Exception ex)
+            {
+                LightLogger.LogWarning($"[RPC] 清理尸体失败: {ex.Message}");
+            }
         }
 
         /// <summary>设置玩家可见性</summary>

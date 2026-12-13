@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using LightInDark;
 using LightInDark.Configuration;
 using LightInDark.Core;
@@ -12,6 +13,7 @@ using Light.UI.HudUI;
 using Light.UI.Window;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Events;
 using Color = LightInDark.Color;
 using LightGameManager = LightInDark.Game.GameManager;
 using MetaScreen = Light.UI.HudUI.MetaScreen;      // 与 Light.UI.Window.MetaScreen 同名，必须显式指定
@@ -19,24 +21,24 @@ using MetaScreen = Light.UI.HudUI.MetaScreen;      // 与 Light.UI.Window.MetaSc
 namespace Light.UI.Help;
 
 /// <summary>
-/// H 键帮助菜单（2026-10-06 **用 HudUI 重构**）。
+/// H 键帮助菜单。
 ///
 /// ═══════════════════════════════════════════════════════════════════════
 /// 【结构】
-///   · **一个 <see cref="HudUIWindow"/> 窗口**（<see cref="WindowSize.Help"/> = 9×5.5）
-///   · 顶部一排**页面按钮**（<see cref="HudUIButton"/>，进窗口时建一次，切页只改选中态，不重建）
-///   · 内容区：点页面**原地换内容**（<c>ClearContent()</c> + 重铺），窗口不重建、不闪
-///   · 底部分页栏：HudUI 窗口**没有滚动**，所以长列表（职业/搜索/设置）一律**分页**
-///   · 职业详情 = **第二个 HudUI 窗口**，用 HudUI 自带的左右箭头循环切换
+///   · **一个 <see cref="HudUIWindow"/> 窗口**（<see cref="HelpSize"/>）
+///   · 顶部一排**页面按钮**：开窗时建一次，切页只改选中态
+///   · 内容区：切页/翻页**原地换内容** —— 文字与按钮都从对象池里取，
+///     只改文本、位置与点击回调，**不销毁重建**（旧版每次翻页都清空重铺，
+///     既慢又会闪一帧）
+///   · 底部分页栏：HudUI 窗口没有滚动，长列表一律分页
+///   · 职业详情 = **第二个 HudUI 窗口**，窗口只建一次，左右切换只换文字与立绘
 ///
-/// 【为什么不能全部用 AddText / AddButton】
-///   <c>HudUIWindow</c> 的 AddText/AddButton 是**纵向流水**（内部 _currentY 一路递减），
-///   排不出"一行多个按钮"的网格。所以网格用 <see cref="HudUIButton.Create"/> 手工定位，
-///   并用 <c>AddMargin</c> 让流水线跳过网格占的高度 —— **两边必须对得上**，
-///   不然下面的文字会叠在网格上（这也是下面那堆常量存在的意义）。
+/// 【为什么网格要手工定位】
+///   <c>HudUIWindow.AddText/AddButton</c> 是纵向流水，排不出"一行多个按钮"的网格。
+///   所以网格用 <see cref="HudUIButton"/> 手工定位，文字用 <see cref="AcquireText"/> 定位到指定 y。
 ///
-/// 【对外接口】保持与旧版一致（<c>HelpKeyPatch</c> / <c>MeetingCloseHelpPatch</c> / <c>ExileCloseHelpPatch</c> 都在用）：
-///   <see cref="OpenedAnyHelpScreen"/>、<see cref="TryOpenHelpScreen"/>、<see cref="TryOpenMyInfo"/>、
+/// 【对外接口】<c>HelpKeyPatch</c> / <c>MeetingCloseHelpPatch</c> / <c>ExileCloseHelpPatch</c> 都在用：
+///   <see cref="OpenedAnyHelpScreen"/>、<see cref="TryOpenHelpScreen"/>、
 ///   <see cref="TryCloseTopWindow"/>、<see cref="TryCloseHelpScreen"/>，另加 <see cref="OpenHelpScreen"/>。
 /// </summary>
 public static class HelpScreen
@@ -50,19 +52,11 @@ public static class HelpScreen
     }
 
     // =====================================================================
-    // 可调常量（用户看效果后要微调的话，全在这里）
+    // 可调常量
     // =====================================================================
 
-    /// <summary>
-    /// 窗口尺寸（用户 2026-10-06："窗口小一点（参考 Nebula 的尺寸）整体小一点"）。
-    /// Nebula 自己的 Help 菜单就是 7.8 宽 → 这里 7.8 × 4.7。
-    /// </summary>
+    /// <summary>窗口尺寸（参考 Nebula 的 Help 菜单）。</summary>
     private static readonly Vector2 HelpSize = new(7.8f, 4.7f);
-
-    // ─────────────────────────────────────────────────────────────────────
-    // 字号：套**配置项 UI 那套**（简中字体 MenuTextTemplate2 + Bold，见 ApplyConfigTextStyle），
-    //       尺寸参考 Nebula 的 Help 菜单（页签 1.02×0.34、职业按钮 1.42×0.38、扁按钮 + 顶满的字）。
-    // ─────────────────────────────────────────────────────────────────────
 
     /// <summary>顶部页签按钮。</summary>
     private const float TabBtnW = 1.02f;
@@ -81,10 +75,7 @@ public static class HelpScreen
     /// <summary>正文。</summary>
     private const float BodyFontSize = 1.22f;
 
-    /// <summary>内容流水从顶部让开多少（页签栏的高度 + 余量）。</summary>
-    private const float ContentTopMargin = 0.62f;
-
-    /// <summary>职业网格（**每行按内容居中**）。</summary>
+    /// <summary>职业网格（每行按内容居中）。</summary>
     private const float RoleBtnW = 1.42f;
     private const float RoleBtnH = 0.38f;
     private const float RoleGapX = 0.09f;
@@ -112,10 +103,14 @@ public static class HelpScreen
     private const float PortraitSize = 0.50f;
     private const float PortraitY = 1.60f;
     private const float DetailCloseY = -2.15f;
+    private const float DetailGapY = 0.08f;
 
     /// <summary>排序（HudUI 窗口默认会被 HUD 压住，建完内容后要抬到很大）。</summary>
     private const int BaseOrder = 30000;
     private const int DetailOrder = 31000;
+
+    /// <summary>文字左右留白（窗口宽度减去它就是文字可用宽度）。</summary>
+    private const float TextSideMargin = 0.6f;
 
     // =====================================================================
     // 状态
@@ -129,10 +124,50 @@ public static class HelpScreen
     private static int _page;
 
     private static readonly List<(HelpTab Tab, HudUIButton Btn)> _tabButtons = new();
-    private static readonly List<GameObject> _temp = new();      // 手工建的对象（ClearContent 管不到，得自己收）
+
+    // ---- 内容对象池（切页/翻页只复用，不销毁） ----
+
+    private sealed class TextSlot
+    {
+        public GameObject Holder = null!;
+        public TextMeshPro Tmp = null!;
+    }
+
+    private static readonly List<TextSlot> _textPool = new();
+    private static int _textUsed;
+    private static readonly List<HudUIButton> _btnPool = new();
+    private static int _btnUsed;
+
+    /// <summary>搜索输入框：整个窗口生命周期内只建一次，离开搜索页才隐藏。</summary>
+    private static GUITextField? _searchField;
+
+    // ---- 详情窗口（只建一次，切换职业只换内容） ----
+
+    private static readonly List<TextSlot> _detailTexts = new();
+    private static GameObject? _detailPortrait;
+    private static SpriteRenderer? _detailPortraitIcon;
+    private static bool _detailBuilt;
+
+    /// <summary>详情窗口的左右箭头（悬浮样式由 <see cref="TickNavHover"/> 每帧驱动）。</summary>
+    private sealed class NavButton
+    {
+        public SpriteRenderer Renderer = null!;
+        public BoxCollider2D Collider = null!;
+        public Sprite Normal = null!;
+        public Sprite Hover = null!;
+    }
+
+    private static readonly List<NavButton> _detailNavs = new();
 
     private static List<RoleTemplate> _detailRoles = new();
     private static int _detailIndex;
+
+    // ---- 数据缓存（开窗时失效一次，切页/翻页直接用） ----
+
+    private static List<RoleTemplate>? _rolesCache;
+    private static List<GridRow>? _rowsCache;
+    private static Dictionary<RoleTemplate, string>? _allocCache;
+    private static readonly Dictionary<Type, Dictionary<string, MemberInfo?>> _memberCache = new();
 
     // =====================================================================
     // 对外接口
@@ -162,20 +197,6 @@ public static class HelpScreen
         catch (Exception ex)
         {
             LightLogger.LogError("HelpScreen.TryOpenHelpScreen", ex);
-        }
-    }
-
-    /// <summary>打开帮助并定位到"我的职业"页（F1）；未分配职业时不打开</summary>
-    public static void TryOpenMyInfo()
-    {
-        try
-        {
-            if (!HasLocalRole) return;
-            OpenWindow(HelpTab.MyInfo);
-        }
-        catch (Exception ex)
-        {
-            LightLogger.LogError("HelpScreen.TryOpenMyInfo", ex);
         }
     }
 
@@ -260,6 +281,7 @@ public static class HelpScreen
             _tab = IsTabValid(tab) ? tab : HelpTab.Roles;
             _page = 0;
             _searchKeyword = "";
+            InvalidateCaches();
 
             var parent = FindParent();
             if (parent == null)
@@ -268,7 +290,7 @@ public static class HelpScreen
                 return;
             }
 
-            // blockInputBehind：窗口自己会挂 UiModalGuard + 每帧 Sweep（旧版是手工 Push/Pop）
+            // blockInputBehind：窗口自己会挂 UiModalGuard + 每帧 Sweep
             var win = HudUIWindow.Create("", HelpSize, parent, blockInputBehind: true, sortingGroupOrder: BaseOrder, z: -50f);
             if (win == null)
             {
@@ -291,7 +313,7 @@ public static class HelpScreen
         try
         {
             _tabButtons.Clear();
-            DestroyTemp();
+            DestroyPools();
 
             if (_mainWindow != null)
             {
@@ -311,6 +333,20 @@ public static class HelpScreen
     {
         try
         {
+            foreach (var slot in _detailTexts)
+            {
+                try { if (slot.Holder != null) UnityEngine.Object.Destroy(slot.Holder); } catch { }
+            }
+            _detailTexts.Clear();
+            _detailNavs.Clear();
+
+            if (_detailPortrait != null)
+            {
+                try { UnityEngine.Object.Destroy(_detailPortrait); } catch { }
+                _detailPortrait = null;
+                _detailPortraitIcon = null;
+            }
+
             if (_detailWindow != null)
             {
                 _detailWindow.Close();
@@ -321,6 +357,10 @@ public static class HelpScreen
         {
             LightLogger.LogWarning($"[HelpScreen.DestroyDetailWindow] {ex.Message}");
             _detailWindow = null;
+        }
+        finally
+        {
+            _detailBuilt = false;
         }
     }
 
@@ -416,7 +456,7 @@ public static class HelpScreen
     }
 
     // =====================================================================
-    // 内容区（原地换内容）
+    // 内容区（原地换内容，对象池复用）
     // =====================================================================
 
     private static void BuildContent()
@@ -426,16 +466,15 @@ public static class HelpScreen
 
         try
         {
-            win.ClearContent();       // 只清 AddText / AddButton 建的
-            DestroyTemp();            // 再清手工建的（页签栏会被重建成同一批）
-
-            win.AddMargin(ContentTopMargin);
+            BeginContent();
 
             switch (_tab)
             {
                 case HelpTab.Search: BuildSearchPage(win); break;
                 case HelpTab.MyInfo: BuildMyInfoPage(win); break;
                 case HelpTab.Roles: BuildRolesPage(win); break;
+                case HelpTab.Overview: BuildOverviewPage(win); break;
+                case HelpTab.Options: BuildOptionsPage(win); break;
                 case HelpTab.Achievements:
                     BuildPlaceholderPage(win, "help.tabs.achievements", "成就");
                     break;
@@ -444,10 +483,10 @@ public static class HelpScreen
                     break;
             }
 
-            // ★ 新对象默认 order=0 / 原版字体 → 每次重建都要补一遍
-            //   （HudUIWindow 的注释里写了：必须在**内容建完之后**抬排序，否则黑幕 30000 会把内容盖住）
+            EndContent();
+
+            // 新对象默认 order=0 → 抬排序必须在内容建完之后
             win.AscendSorting(BaseOrder);
-            ApplyConfigTextStyleAll(win);       // 字体 + Bold（配置项 UI 那套）
         }
         catch (Exception ex)
         {
@@ -455,22 +494,72 @@ public static class HelpScreen
         }
     }
 
+    /// <summary>开始一轮内容铺设：池游标归零。</summary>
+    private static void BeginContent()
+    {
+        _textUsed = 0;
+        _btnUsed = 0;
+    }
+
+    /// <summary>结束一轮铺设：没用到的池对象隐藏（下次复用），搜索框只在搜索页显示。</summary>
+    private static void EndContent()
+    {
+        for (int i = _textUsed; i < _textPool.Count; i++)
+        {
+            try { _textPool[i].Holder.SetActive(false); } catch { }
+        }
+        for (int i = _btnUsed; i < _btnPool.Count; i++)
+        {
+            try { _btnPool[i].SetVisible(false); } catch { }
+        }
+
+        // ⚠️ 搜索页内的重铺（回车/翻页）不能反复禁用输入框：OnDisable 会走失焦逻辑，
+        //    在输入法合成中途打断它就是"卡输入法"的来源；只有离开搜索页才隐藏。
+        if (_searchField != null)
+        {
+            try { _searchField.GameObject.SetActive(_tab == HelpTab.Search); } catch { }
+        }
+    }
+
+    private static void DestroyPools()
+    {
+        foreach (var slot in _textPool)
+        {
+            try { if (slot.Holder != null) UnityEngine.Object.Destroy(slot.Holder); } catch { }
+        }
+        _textPool.Clear();
+        _textUsed = 0;
+
+        foreach (var btn in _btnPool)
+        {
+            try { btn?.Destroy(); } catch { }
+        }
+        _btnPool.Clear();
+        _btnUsed = 0;
+
+        if (_searchField != null)
+        {
+            try { UnityEngine.Object.Destroy(_searchField.GameObject); } catch { }
+            _searchField = null;
+        }
+    }
+
     private static void BuildPlaceholderPage(HudUIWindow win, string key, string name)
     {
-        AddFixedText(win, name, HeaderFontSize, HeaderY);
-        AddFixedText(win, Language.Translate(key + ".empty", name + "内容尚未实装"), BodyFontSize, GridTopY);
+        AcquireText(win, name, HeaderFontSize, HeaderY);
+        AcquireText(win, Language.Translate(key + ".empty", name + "内容尚未实装"), BodyFontSize, GridTopY);
     }
 
     // ---------------------------------------------------------------------
     // 角色页（网格 + 分页）
     // ---------------------------------------------------------------------
 
-    /// <summary>网格里的一行：标题行 或 职业行。</summary>
+    /// <summary>网格里的一行：标题行 或 职业行（带全局索引，点开详情时要用）。</summary>
     private sealed class GridRow
     {
         public string? Header;
         public Color HeaderColor = Color.White;
-        public List<RoleTemplate> Roles = new();
+        public List<(RoleTemplate Role, int Index)> Roles = new();
     }
 
     /// <summary>按分类铺行：分类标题各占一行，职业按列数切行。</summary>
@@ -486,7 +575,16 @@ public static class HelpScreen
             rows.Add(new GridRow { Header = title, HeaderColor = titleColor });
 
             for (int i = 0; i < list.Count; i += RoleColumns)
-                rows.Add(new GridRow { Roles = list.GetRange(i, Math.Min(RoleColumns, list.Count - i)) });
+            {
+                var slice = list.GetRange(i, Math.Min(RoleColumns, list.Count - i));
+                var row = new GridRow();
+                foreach (var role in slice)
+                {
+                    int index = roles.IndexOf(role);
+                    row.Roles.Add((role, index < 0 ? 0 : index));
+                }
+                rows.Add(row);
+            }
         }
 
         AddCategory(RoleCategory.Impostor, Language.Translate("role.category.impostor", "内鬼"), Color.ImpostorColor);
@@ -499,36 +597,30 @@ public static class HelpScreen
     private static void BuildRolesPage(HudUIWindow win)
     {
         var all = SortedRoles();
-
-        var rows = BuildRoleRows(all);
+        var rows = RoleRows();
         int pages = Math.Max(1, (rows.Count + RowsPerPage - 1) / RowsPerPage);
         _page = Math.Clamp(_page, 0, pages - 1);
 
-        // 标题 + 页码合成一行，放固定位置（网格是手工定位的，不能用流水线的 AddTitle）
-        AddFixedText(win,
-            $"{Language.Translate("help.tabs.roles", "职业")} · {_page + 1}/{pages}",
-            HeaderFontSize, HeaderY);
+        // 页码交给底部分页栏显示，标题不再重复
+        AcquireText(win, Language.Translate("help.tabs.roles", "职业"), HeaderFontSize, HeaderY);
 
         float y = GridTopY;
         foreach (var row in rows.Skip(_page * RowsPerPage).Take(RowsPerPage))
         {
             if (row.Header != null)
             {
-                AddFixedText(win, Colorize(row.Header, row.HeaderColor), SectionFontSize, y);
+                AcquireText(win, Colorize(row.Header, row.HeaderColor), SectionFontSize, y);
                 y -= 0.30f;
                 continue;
             }
 
-            // 每行按本行按钮数**居中**
+            // 每行按本行按钮数居中
             float total = row.Roles.Count * RoleBtnW + Math.Max(0, row.Roles.Count - 1) * RoleGapX;
             float x = -total * 0.5f + RoleBtnW * 0.5f;
-            foreach (var role in row.Roles)
+            foreach (var (role, index) in row.Roles)
             {
-                var local = role;
-                int index = all.IndexOf(local);
-                var btn = CreateRawButton(win, Colorize(local.Name, local.Color),
-                    new Vector2(RoleBtnW, RoleBtnH),
-                    () => OpenDetail(all, index < 0 ? 0 : index));
+                var btn = AcquireButton(win, Colorize(role.Name, role.Color),
+                    new Vector2(RoleBtnW, RoleBtnH), () => OpenDetail(all, index), RoleFontSize);
                 btn.SetPosition(new Vector3(x, y, -1f));
                 x += RoleBtnW + RoleGapX;
             }
@@ -544,95 +636,111 @@ public static class HelpScreen
 
     private static void BuildMyInfoPage(HudUIWindow win)
     {
-        AddFixedText(win, Language.Translate("help.tabs.myInfo", "我的职业"), HeaderFontSize, HeaderY);
+        AcquireText(win, Language.Translate("help.tabs.myInfo", "我的职业"), HeaderFontSize, HeaderY);
 
         var role = LightGameManager.Instance?.LocalPlayer?.Role;
         if (role == null)
         {
-            AddFixedText(win, Language.Translate("help.myInfo.none", "当前未分配职业"), BodyFontSize, GridTopY);
+            AcquireText(win, Language.Translate("help.myInfo.none", "当前未分配职业"), BodyFontSize, GridTopY);
             return;
         }
 
         var single = new List<RoleTemplate> { role.Role };
-        var btn = CreateRawButton(win, Colorize(role.Role.Name, role.Role.Color),
-            new Vector2(2.30f, 0.40f), () => OpenDetail(single, 0));
+        var btn = AcquireButton(win, Colorize(role.Role.Name, role.Role.Color),
+            new Vector2(2.30f, 0.40f), () => OpenDetail(single, 0), RoleFontSize);
         btn.SetPosition(new Vector3(0f, GridTopY, -1f));
 
-        AddFixedText(win, Language.Translate("help.myInfo.hint", "点上面的按钮看职业详情"), BodyFontSize, GridTopY - 0.50f);
+        AcquireText(win, Language.Translate("help.myInfo.hint", "点上面的按钮看职业详情"), BodyFontSize, GridTopY - 0.50f);
     }
 
     // ---------------------------------------------------------------------
-    // 搜索（输入框用工程现有的 GUITextField）
+    // 搜索（输入框整个窗口只建一次，回车后保持焦点）
     // ---------------------------------------------------------------------
 
     private static void BuildSearchPage(HudUIWindow win)
     {
-        AddFixedText(win, Language.Translate("help.tabs.search", "搜索"), HeaderFontSize, HeaderY);
+        AcquireText(win, Language.Translate("help.tabs.search", "搜索"), HeaderFontSize, HeaderY);
 
-        // 输入框 + 搜索按钮：手工横排（高度照 Nebula 的扁按钮来）
-        var field = GUITextField.Create(win.Screen.transform, new Vector2(3.7f, 0.28f),
-            Language.Translate("help.search.inputHint", "输入关键词"),
-            keyword =>                                   // 回车 = 直接搜（Destroy 是延迟到帧末的，这里销毁自己不会崩）
-            {
-                _searchKeyword = keyword ?? "";
-                _page = 0;
-                BuildContent();
-            });
-        field.SetText(_searchKeyword);
-        field.SetPosition(new Vector3(-0.70f, GridTopY, -1f));
-        TrackTemp(field.GameObject);
+        var field = AcquireSearchField(win);
 
-        var searchBtn = CreateRawButton(win, Language.Translate("help.search.search", "搜索"),
+        var searchBtn = AcquireButton(win, Language.Translate("help.search.search", "搜索"),
             new Vector2(1.25f, 0.28f), () =>
             {
                 _searchKeyword = field.Text ?? "";
                 _page = 0;
                 BuildContent();
-            });
+            }, RoleFontSize);
         searchBtn.SetPosition(new Vector3(2.10f, GridTopY, -1f));
 
-        // 结果列表
         var keyword = (_searchKeyword ?? "").Trim();
         if (keyword.Length == 0)
         {
-            AddFixedText(win, Language.Translate("help.search.hint", "输入关键词搜索职业"), BodyFontSize, GridTopY - 0.52f);
+            AcquireText(win, Language.Translate("help.search.hint", "输入关键词搜索职业"), BodyFontSize, GridTopY - 0.52f);
             return;
         }
 
         var matched = SortedRoles()
-            .Where(r => r.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)
-                     || r.GetDocumentText().Contains(keyword, StringComparison.OrdinalIgnoreCase))
+            .Select((role, index) => (Role: role, Index: index))
+            .Where(x => x.Role.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+                     || x.Role.GetDocumentText().Contains(keyword, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
         if (matched.Count == 0)
         {
-            AddFixedText(win, Language.Translate("help.search.noResult", "未找到相关职业"), BodyFontSize, GridTopY - 0.52f);
+            AcquireText(win, Language.Translate("help.search.noResult", "未找到相关职业"), BodyFontSize, GridTopY - 0.52f);
             return;
         }
 
-        // 分页（每页 4 列 × 4 行；每页条数是列数的整数倍，所以下面用全局索引取模也能算出行列）
+        // 分页（每页 4 列 × 4 行）
         int perPage = RoleColumns * 4;
         int pages = Math.Max(1, (matched.Count + perPage - 1) / perPage);
         _page = Math.Clamp(_page, 0, pages - 1);
 
+        // 详情窗口左右箭头只在**搜索结果**里循环
+        var matchedRoles = matched.Select(x => x.Role).ToList();
+
         float top = GridTopY - 0.52f;
         float gridLeft = -(RoleColumns * RoleBtnW + (RoleColumns - 1) * RoleGapX) * 0.5f + RoleBtnW * 0.5f;
-        foreach (var role in matched.Skip(_page * perPage).Take(perPage))
+        int start = _page * perPage;
+        for (int slot = 0; slot < perPage && start + slot < matched.Count; slot++)
         {
-            var local = role;
-            int index = matched.IndexOf(local);
-            if (index < 0) index = 0;
-            int slot = index % perPage;                  // 本页内的序号
+            var role = matchedRoles[start + slot];
             int col = slot % RoleColumns;
             int row = slot / RoleColumns;
 
-            var btn = CreateRawButton(win, Colorize(local.Name, local.Color),
-                new Vector2(RoleBtnW, RoleBtnH), () => OpenDetail(matched, index));
+            var btn = AcquireButton(win, Colorize(role.Name, role.Color),
+                new Vector2(RoleBtnW, RoleBtnH), () => OpenDetail(matchedRoles, start + slot), RoleFontSize);
             btn.SetPosition(new Vector3(gridLeft + col * (RoleBtnW + RoleGapX),
                                         top - row * (RoleBtnH + RoleGapY), -1f));
         }
 
         AddPager(win, pages, p => { _page = p; BuildContent(); });
+    }
+
+    /// <summary>取搜索输入框（只建一次，切页只隐藏）。</summary>
+    private static GUITextField AcquireSearchField(HudUIWindow win)
+    {
+        if (_searchField == null)
+        {
+            _searchField = GUITextField.Create(win.Screen.transform, new Vector2(3.7f, 0.28f),
+                Language.Translate("help.search.inputHint", "输入关键词"),
+                keyword =>
+                {
+                    _searchKeyword = keyword ?? "";
+                    _page = 0;
+                    BuildContent();
+                });
+            _searchField.SetPosition(new Vector3(-0.70f, GridTopY, -1f));
+        }
+
+        try
+        {
+            _searchField.GameObject.SetActive(true);
+            _searchField.SetText(_searchKeyword);
+        }
+        catch { }
+
+        return _searchField;
     }
 
     // ---------------------------------------------------------------------
@@ -641,19 +749,19 @@ public static class HelpScreen
 
     private static void BuildOverviewPage(HudUIWindow win)
     {
-        AddFixedText(win, Language.Translate("help.overview.header", "分配计划"), HeaderFontSize, HeaderY);
-        AddFixedText(win, Language.Translate("help.overview.players", "当前玩家数") + ": " + PlayerCount(),
+        AcquireText(win, Language.Translate("help.overview.header", "分配计划"), HeaderFontSize, HeaderY);
+        AcquireText(win, Language.Translate("help.overview.players", "当前玩家数") + ": " + PlayerCount(),
             BodyFontSize, HeaderY - 0.28f);
 
-        // 三类各自成段（HudUI 是纵向流水，排不出三栏；分段 + 分页更稳）
+        var all = SortedRoles();
         var sections = new List<(string Title, Color Color, List<RoleTemplate> Roles)>
         {
             (Language.Translate("help.category.impostor", "内鬼"), Color.ImpostorColor,
-                SortedRoles().Where(r => r.RoleCategory == RoleCategory.Impostor).ToList()),
+                all.Where(r => r.RoleCategory == RoleCategory.Impostor).ToList()),
             (Language.Translate("help.category.neutral", "中立"), new Color(1f, 0.7f, 0f),
-                SortedRoles().Where(r => r.RoleCategory == RoleCategory.Neutral).ToList()),
+                all.Where(r => r.RoleCategory == RoleCategory.Neutral).ToList()),
             (Language.Translate("help.category.crewmate", "船员"), Color.CrewmateColor,
-                SortedRoles().Where(r => r.RoleCategory == RoleCategory.Crewmate).ToList()),
+                all.Where(r => r.RoleCategory == RoleCategory.Crewmate).ToList()),
         };
 
         var lines = new List<(string Text, bool IsHeader, Color Color)>();
@@ -661,18 +769,18 @@ public static class HelpScreen
         {
             if (s.Roles.Count == 0) continue;
             lines.Add((s.Title, true, s.Color));
-            foreach (var role in s.Roles) lines.Add((GetAllocationLine(role), false, s.Color));
+            foreach (var role in s.Roles) lines.Add((AllocLine(role), false, s.Color));
         }
 
         int pages = Math.Max(1, (lines.Count + TextPageLines - 1) / TextPageLines);
         _page = Math.Clamp(_page, 0, pages - 1);
 
-        float top = GridTopY - 0.20f;                // 概览页多一行"当前玩家数"，正文整体下移一点
-        float y = top;
+        float textWidth = HelpSize.x - TextSideMargin;
+        float y = GridTopY - 0.20f;                // 概览页多一行"当前玩家数"，正文整体下移一点
         foreach (var line in lines.Skip(_page * TextPageLines).Take(TextPageLines))
         {
-            AddFixedText(win, line.IsHeader ? Colorize(line.Text, line.Color) : line.Text,
-                line.IsHeader ? SectionFontSize : LineFontSize, y, TextAlignmentOptions.Left);
+            AcquireText(win, line.IsHeader ? Colorize(line.Text, line.Color) : line.Text,
+                line.IsHeader ? SectionFontSize : LineFontSize, y, TextAlignmentOptions.Left, 0f, textWidth);
             y -= LineStepY;
         }
 
@@ -697,52 +805,35 @@ public static class HelpScreen
 
     private static void BuildOptionsPage(HudUIWindow win)
     {
-        AddFixedText(win, Language.Translate("help.tabs.options", "设置"), HeaderFontSize, HeaderY);
+        AcquireText(win, Language.Translate("help.tabs.options", "设置"), HeaderFontSize, HeaderY);
 
         var lines = new List<string>();
         try
         {
-            // CurrentGameOptions 返回 IGameOptions 接口，仅 MapId/NumImpostors 可直接访问，
-            // 其余字段运行时反射读取（字段名以 AmongUs.GameOptions 为准）
             var options = GameOptionsManager.Instance.CurrentGameOptions;
             if (options != null)
             {
                 void AddLine(string name, string value) => lines.Add($"{name}: {value}");
 
-                string GetValue(string fieldName)
-                {
-                    try
-                    {
-                        var type = options.GetType();
-                        var field = type.GetField(fieldName);
-                        if (field != null) return field.GetValue(options)?.ToString() ?? "?";
-                        var prop = type.GetProperty(fieldName);
-                        if (prop != null) return prop.GetValue(options)?.ToString() ?? "?";
-                    }
-                    catch { }
-                    return "?";
-                }
-
-                string GetBoolValue(string fieldName) => GetBoolText(GetValue(fieldName) == "True");
                 string Sec() => Language.Translate("options.sec", "秒");
 
                 AddLine(Language.Translate("options.map", "地图"), GetMapName(options.MapId));
                 AddLine(Language.Translate("options.impostors", "内鬼数量"), options.NumImpostors.ToString());
-                AddLine(Language.Translate("options.killCooldown", "击杀冷却"), GetValue("KillCooldown") + Sec());
-                AddLine(Language.Translate("options.playerSpeed", "玩家速度"), GetValue("PlayerSpeedMod") + "×");
-                AddLine(Language.Translate("options.crewLight", "船员视野"), GetValue("CrewLightMod") + "×");
-                AddLine(Language.Translate("options.impostorLight", "内鬼视野"), GetValue("ImpostorLightMod") + "×");
-                AddLine(Language.Translate("options.killDistance", "击杀距离"), GetKillDistance(GetValue("KillDistance")));
-                AddLine(Language.Translate("options.commonTasks", "普通任务"), GetValue("NumCommonTasks"));
-                AddLine(Language.Translate("options.longTasks", "长任务"), GetValue("NumLongTasks"));
-                AddLine(Language.Translate("options.shortTasks", "短任务"), GetValue("NumShortTasks"));
-                AddLine(Language.Translate("options.emergencyMeetings", "紧急会议"), GetValue("NumEmergencyMeetings"));
-                AddLine(Language.Translate("options.emergencyCooldown", "会议冷却"), GetValue("EmergencyCooldown") + Sec());
-                AddLine(Language.Translate("options.discussionTime", "讨论时间"), GetValue("DiscussionTime") + Sec());
-                AddLine(Language.Translate("options.votingTime", "投票时间"), GetValue("VotingTime") + Sec());
-                AddLine(Language.Translate("options.anonymousVotes", "匿名投票"), GetBoolValue("AnonymousVotes"));
-                AddLine(Language.Translate("options.confirmImpostor", "确认内鬼"), GetBoolValue("ConfirmImpostor"));
-                AddLine(Language.Translate("options.visualTasks", "视觉任务"), GetBoolValue("VisualTasks"));
+                AddLine(Language.Translate("options.killCooldown", "击杀冷却"), ReadOption(options, "KillCooldown") + Sec());
+                AddLine(Language.Translate("options.playerSpeed", "玩家速度"), ReadOption(options, "PlayerSpeedMod") + "×");
+                AddLine(Language.Translate("options.crewLight", "船员视野"), ReadOption(options, "CrewLightMod") + "×");
+                AddLine(Language.Translate("options.impostorLight", "内鬼视野"), ReadOption(options, "ImpostorLightMod") + "×");
+                AddLine(Language.Translate("options.killDistance", "击杀距离"), GetKillDistance(ReadOption(options, "KillDistance")));
+                AddLine(Language.Translate("options.commonTasks", "普通任务"), ReadOption(options, "NumCommonTasks"));
+                AddLine(Language.Translate("options.longTasks", "长任务"), ReadOption(options, "NumLongTasks"));
+                AddLine(Language.Translate("options.shortTasks", "短任务"), ReadOption(options, "NumShortTasks"));
+                AddLine(Language.Translate("options.emergencyMeetings", "紧急会议"), ReadOption(options, "NumEmergencyMeetings"));
+                AddLine(Language.Translate("options.emergencyCooldown", "会议冷却"), ReadOption(options, "EmergencyCooldown") + Sec());
+                AddLine(Language.Translate("options.discussionTime", "讨论时间"), ReadOption(options, "DiscussionTime") + Sec());
+                AddLine(Language.Translate("options.votingTime", "投票时间"), ReadOption(options, "VotingTime") + Sec());
+                AddLine(Language.Translate("options.anonymousVotes", "匿名投票"), GetBoolText(ReadOption(options, "AnonymousVotes") == "True"));
+                AddLine(Language.Translate("options.confirmImpostor", "确认内鬼"), GetBoolText(ReadOption(options, "ConfirmImpostor") == "True"));
+                AddLine(Language.Translate("options.visualTasks", "视觉任务"), GetBoolText(ReadOption(options, "VisualTasks") == "True"));
             }
         }
         catch (Exception ex)
@@ -752,25 +843,51 @@ public static class HelpScreen
 
         if (lines.Count == 0)
         {
-            AddFixedText(win, Language.Translate("help.options.unavailable", "无法读取游戏设置"), BodyFontSize, GridTopY);
+            AcquireText(win, Language.Translate("help.options.unavailable", "无法读取游戏设置"), BodyFontSize, GridTopY);
             return;
         }
 
         int pages = Math.Max(1, (lines.Count + TextPageLines - 1) / TextPageLines);
         _page = Math.Clamp(_page, 0, pages - 1);
 
+        float textWidth = HelpSize.x - TextSideMargin;
         float y = GridTopY;
         foreach (var line in lines.Skip(_page * TextPageLines).Take(TextPageLines))
         {
-            AddFixedText(win, line, LineFontSize, y, TextAlignmentOptions.Left);
+            AcquireText(win, line, LineFontSize, y, TextAlignmentOptions.Left, 0f, textWidth);
             y -= LineStepY;
         }
 
         AddPager(win, pages, p => { _page = p; BuildContent(); });
     }
 
+    /// <summary>读游戏选项字段（字段/属性按类型缓存，避免每次切页都反射一遍）。</summary>
+    private static string ReadOption(object options, string name)
+    {
+        try
+        {
+            var type = options.GetType();
+            if (!_memberCache.TryGetValue(type, out var members))
+            {
+                members = new Dictionary<string, MemberInfo?>();
+                _memberCache[type] = members;
+            }
+
+            if (!members.TryGetValue(name, out var member))
+            {
+                member = (MemberInfo?)type.GetField(name) ?? type.GetProperty(name);
+                members[name] = member;
+            }
+
+            if (member is FieldInfo field) return field.GetValue(options)?.ToString() ?? "?";
+            if (member is PropertyInfo prop) return prop.GetValue(options)?.ToString() ?? "?";
+        }
+        catch { }
+        return "?";
+    }
+
     // =====================================================================
-    // 职业详情（第二个 HudUI 窗口，左右箭头循环）
+    // 职业详情（窗口只建一次，切换职业只换内容）
     // =====================================================================
 
     private static void OpenDetail(List<RoleTemplate> roles, int index)
@@ -794,68 +911,24 @@ public static class HelpScreen
     {
         try
         {
-            DestroyDetailWindow();                  // ⚠️ 用 DestroyDetailWindow：CloseDetail 会把职业列表也清掉
             if (_detailRoles.Count == 0) return;
 
-            var parent = FindParent();
-            if (parent == null) return;
-
-            var role = _detailRoles[_detailIndex];
-
-            var win = HudUIWindow.Create("", DetailSize, parent, blockInputBehind: true,
-                sortingGroupOrder: DetailOrder, z: -100f);
-            if (win == null) return;
-            _detailWindow = win;
-
-            // ① 立绘（有才显示）—— 手工建 SpriteRenderer，放在最上面
-            if (role.IconImage != null)
+            if (_detailWindow == null || _detailWindow.Screen == null)
             {
-                AddPortrait(win, role.IconImage);
-                win.AddMargin(PortraitSize + 0.55f);   // 让流水线跳过立绘占的高度
+                var parent = FindParent();
+                if (parent == null) return;
+
+                var win = HudUIWindow.Create("", DetailSize, parent, blockInputBehind: true,
+                    sortingGroupOrder: DetailOrder, z: -100f);
+                if (win == null) return;
+                _detailWindow = win;
+                _detailBuilt = false;
             }
 
-            // ② 标题（职业色 + 第 n/m）—— Nebula: OverlayTitle = 1.8
-            win.AddText(Colorize(role.Name, role.Color)
-                + $" <size=55%>{_detailIndex + 1}/{_detailRoles.Count}</size>",
-                DetailTitleFontSize, TextAlignmentOptions.Center);
-            win.AddMargin(0.10f);
+            if (!_detailBuilt) BuildDetailSkeleton();
 
-            // ③ 开场白
-            if (!string.IsNullOrEmpty(role.IntroText))
-            {
-                win.AddText(Colorize(role.IntroText, role.Color), DetailBodyFontSize, TextAlignmentOptions.Center);
-                win.AddMargin(0.06f);
-            }
-
-            // ④ 说明 / 阵营 / 分配
-            win.AddText(role.GetDocumentText(), DetailBodyFontSize, TextAlignmentOptions.Left);
-            win.AddMargin(0.06f);
-            win.AddText(Language.Translate("help.role.category", "阵营") + ": " + GetCategoryName(role.RoleCategory),
-                BodyFontSize, TextAlignmentOptions.Left);
-            win.AddText(GetAllocationLine(role), BodyFontSize, TextAlignmentOptions.Left);
-
-            // ⑤ 左右循环切换（HudUI 自带的箭头按钮）
-            MetaScreen.SetUpNavButton(win.Screen, increment =>
-            {
-                try
-                {
-                    int count = _detailRoles.Count;
-                    if (count == 0) return;
-                    _detailIndex = ((_detailIndex + (increment ? 1 : -1)) % count + count) % count;
-                    BuildDetail();
-                }
-                catch (Exception ex)
-                {
-                    LightLogger.LogError("HelpScreen.DetailNav", ex);
-                }
-            });
-
-            // ⑥ 关闭按钮：**固定在窗口底部**（流水线内容长短不一，跟着流水会跑出窗口）
-            var close = win.AddButton(Language.Translate("help.close", "关闭"), CloseDetail, new Vector2(1.70f, 0.38f));
-            try { close?.SetPosition(new Vector3(0f, DetailCloseY, -1f)); SetButtonFont(close, PagerFontSize); } catch { }
-
-            win.AscendSorting(DetailOrder);
-            ApplyConfigTextStyleAll(win);       // 字体 + Bold（配置项 UI 那套）
+            UpdateDetailContent();
+            _detailWindow!.AscendSorting(DetailOrder);
         }
         catch (Exception ex)
         {
@@ -863,9 +936,13 @@ public static class HelpScreen
         }
     }
 
-    /// <summary>职业立绘：外框 + 画像（居中放在窗口顶部）。</summary>
-    private static void AddPortrait(HudUIWindow win, Sprite icon)
+    /// <summary>详情窗口骨架：立绘 + 5 段文字 + 左右箭头 + 关闭按钮（只建一次）。</summary>
+    private static void BuildDetailSkeleton()
     {
+        var win = _detailWindow;
+        if (win == null) return;
+
+        // 立绘（外框 + 画像），内容更新时只换 sprite
         try
         {
             var frame = new GameObject("PortraitFrame");
@@ -876,20 +953,295 @@ public static class HelpScreen
             frameSr.sprite = HudUIAssets.FrameSprite;
             frameSr.drawMode = SpriteDrawMode.Sliced;
             frameSr.size = new Vector2(PortraitSize + 0.08f, PortraitSize + 0.08f);
-            TrackTemp(frame);
 
             var img = new GameObject("PortraitIcon");
             img.layer = LayerExpansion.GetUILayer();
             img.transform.SetParent(frame.transform, false);
             img.transform.localPosition = new Vector3(0f, 0f, -0.05f);
             var imgSr = img.AddComponent<SpriteRenderer>();
-            imgSr.sprite = icon;
             imgSr.drawMode = SpriteDrawMode.Sliced;
             imgSr.size = new Vector2(PortraitSize, PortraitSize);
+
+            _detailPortrait = frame;
+            _detailPortraitIcon = imgSr;
         }
         catch (Exception ex)
         {
-            LightLogger.LogWarning($"[HelpScreen.AddPortrait] {ex.Message}");
+            LightLogger.LogWarning($"[HelpScreen.BuildDetailSkeleton] 立绘创建失败：{ex.Message}");
+        }
+
+        // 标题 / 开场白 / 说明 / 阵营 / 分配
+        for (int i = 0; i < 5; i++) _detailTexts.Add(CreateTextSlot(win.Screen.transform));
+
+        // 左右循环切换（自己建：悬浮样式由 TickNavHover 每帧驱动，不依赖 PassiveButton 的 OnMouseOut）
+        CreateDetailNav(win, false);
+        CreateDetailNav(win, true);
+
+        // 关闭按钮固定在窗口底部
+        var close = HudUIButton.Create(win.Screen.transform, Language.Translate("help.close", "关闭"),
+            new Vector2(1.70f, 0.38f), CloseDetail);
+        close.SetPosition(new Vector3(0f, DetailCloseY, -1f));
+        SetButtonFont(close, PagerFontSize);
+
+        _detailBuilt = true;
+    }
+
+    /// <summary>把当前职业的内容写进详情窗口（不重建任何对象）。</summary>
+    private static void UpdateDetailContent()
+    {
+        if (_detailTexts.Count < 5) return;
+
+        var role = _detailRoles[_detailIndex];
+        bool hasPortrait = role.IconImage != null && _detailPortraitIcon != null;
+
+        if (_detailPortrait != null)
+        {
+            try
+            {
+                _detailPortrait.SetActive(hasPortrait);
+                if (hasPortrait) _detailPortraitIcon!.sprite = role.IconImage;
+            }
+            catch { }
+        }
+
+        float y = hasPortrait
+            ? DetailSize.y * 0.5f - 0.5f - (PortraitSize + 0.55f)      // 让开立绘占的高度
+            : DetailSize.y * 0.5f - 0.5f;
+        float width = DetailSize.x - TextSideMargin;
+
+        // 标题：职业色 + 第 n/m
+        y = PlaceDetailText(0, Colorize(role.Name, role.Color)
+                + $" <size=55%>{_detailIndex + 1}/{_detailRoles.Count}</size>",
+            DetailTitleFontSize, y, TextAlignmentOptions.Center, width);
+
+        // 开场白
+        if (!string.IsNullOrEmpty(role.IntroText))
+            y = PlaceDetailText(1, Colorize(role.IntroText, role.Color), DetailBodyFontSize, y,
+                TextAlignmentOptions.Center, width);
+        else HideDetailText(1);
+
+        // 说明 / 阵营 / 分配
+        y = PlaceDetailText(2, role.GetDocumentText(), DetailBodyFontSize, y, TextAlignmentOptions.Left, width);
+        y = PlaceDetailText(3, Language.Translate("help.role.category", "阵营") + ": " + GetCategoryName(role.RoleCategory),
+            BodyFontSize, y, TextAlignmentOptions.Left, width);
+        PlaceDetailText(4, AllocLine(role), BodyFontSize, y, TextAlignmentOptions.Left, width);
+    }
+
+    /// <summary>写一段详情文字并返回下一段的 y（文字中心落在 y 上）。</summary>
+    private static float PlaceDetailText(int slotIndex, string text, float fontSize, float y,
+        TextAlignmentOptions alignment, float width)
+    {
+        var slot = _detailTexts[slotIndex];
+        try
+        {
+            slot.Holder.SetActive(true);
+            ApplyText(slot.Tmp, text, fontSize, alignment, width);
+            slot.Holder.transform.localPosition = new Vector3(0f, y, -1f);
+            return y - (slot.Tmp.preferredHeight + 0.1f) - DetailGapY;
+        }
+        catch (Exception ex)
+        {
+            LightLogger.LogWarning($"[HelpScreen.PlaceDetailText] {ex.Message}");
+            return y;
+        }
+    }
+
+    private static void HideDetailText(int slotIndex)
+    {
+        try { _detailTexts[slotIndex].Holder.SetActive(false); } catch { }
+    }
+
+    /// <summary>建一个详情箭头（位置与尺寸照 <c>MetaScreen.SetUpNavButton</c>）。</summary>
+    private static void CreateDetailNav(HudUIWindow win, bool right)
+    {
+        try
+        {
+            var screen = win.Screen;
+            var meta = screen != null ? screen.transform.parent : null;
+            if (meta == null) return;
+
+            float x = right ? 0.3f : 0.7f;
+            var go = new GameObject(right ? "HelpNavRight" : "HelpNavLeft");
+            go.layer = LayerExpansion.GetUILayer();
+            go.transform.SetParent(meta, false);
+            go.transform.localPosition = new Vector3(screen.Border.x / 2f + 0.3f - x, screen.Border.y / 2f + 0.25f, 0f);
+            go.transform.localScale = new Vector3(0.57f, 0.57f, 1f);
+
+            var col = go.AddComponent<BoxCollider2D>();
+            col.isTrigger = true;
+            col.size = new Vector2(0.65f, 0.65f);
+
+            var sr = go.AddComponent<SpriteRenderer>();
+            var normal = right ? HudUIAssets.NavRightNormal : HudUIAssets.NavLeftNormal;
+            var hover = right ? HudUIAssets.NavRightHover : HudUIAssets.NavLeftHover;
+            sr.sprite = normal;
+
+            // 不传 renderer：SetUpButton 会自己加"悬浮变亮"的颜色监听，这里统一用 sprite 表达悬浮
+            var btn = go.SetUpButton(true, null, playSound: true);
+            btn.OnClick.AddListener((UnityAction)(() => StepDetail(right ? 1 : -1)));
+
+            _detailNavs.Add(new NavButton { Renderer = sr, Collider = col, Normal = normal, Hover = hover });
+        }
+        catch (Exception ex)
+        {
+            LightLogger.LogError("HelpScreen.CreateDetailNav", ex);
+        }
+    }
+
+    private static void StepDetail(int delta)
+    {
+        try
+        {
+            int count = _detailRoles.Count;
+            if (count == 0) return;
+            _detailIndex = ((_detailIndex + delta) % count + count) % count;
+            BuildDetail();
+        }
+        catch (Exception ex)
+        {
+            LightLogger.LogError("HelpScreen.DetailNav", ex);
+        }
+    }
+
+    /// <summary>
+    /// 详情箭头的悬浮样式：**每帧按鼠标位置判定**。
+    /// PassiveButton 的 OnMouseOut 在窗口复用后可能丢失，按钮会一直停在悬浮态，
+    /// 所以不依赖事件，自己每帧把 sprite 摆正。
+    /// </summary>
+    public static void TickNavHover()
+    {
+        if (_detailNavs.Count == 0) return;
+        try
+        {
+            // 箭头在 UI 层，必须用渲染 UI 的相机换算，不能写死 Camera.main
+            var cam = LightInDark.UI.Window.UnityHelper.FindCamera(LayerExpansion.GetUILayer());
+            if (cam == null) return;
+
+            var mp = cam.ScreenToWorldPoint(Input.mousePosition);
+            foreach (var nav in _detailNavs)
+            {
+                if (nav.Renderer == null || nav.Collider == null) continue;
+                var bounds = nav.Collider.bounds;
+                bool inside = mp.x >= bounds.min.x && mp.x <= bounds.max.x
+                           && mp.y >= bounds.min.y && mp.y <= bounds.max.y;
+                var want = inside ? nav.Hover : nav.Normal;
+                if (nav.Renderer.sprite != want) nav.Renderer.sprite = want;
+            }
+        }
+        catch { }
+    }
+
+    // =====================================================================
+    // 对象池：文字 / 按钮
+    // =====================================================================
+
+    private static TextSlot CreateTextSlot(Transform parent)
+    {
+        var holder = new GameObject("HelpText");
+        holder.layer = LayerExpansion.GetUILayer();
+        holder.transform.SetParent(parent, false);
+
+        var tmp = HudUITextHelper.Create(holder.transform);
+        return new TextSlot { Holder = holder, Tmp = tmp };
+    }
+
+    /// <summary>
+    /// 取一段文字并摆到指定 y（池化：已有的复用，没有才新建）。
+    /// 左对齐文字必须传 <paramref name="width"/>，否则会从窗口左边一直排到右边。
+    /// </summary>
+    private static TextMeshPro AcquireText(HudUIWindow win, string text, float fontSize, float y,
+        TextAlignmentOptions alignment = TextAlignmentOptions.Center, float x = 0f, float? width = null)
+    {
+        TextSlot slot;
+        if (_textUsed < _textPool.Count)
+        {
+            slot = _textPool[_textUsed];
+            slot.Holder.SetActive(true);
+        }
+        else
+        {
+            slot = CreateTextSlot(win.Screen.transform);
+            _textPool.Add(slot);
+        }
+        _textUsed++;
+
+        try
+        {
+            ApplyText(slot.Tmp, text, fontSize, alignment, width ?? HelpSize.x - TextSideMargin);
+            slot.Holder.transform.localPosition = new Vector3(x, y, -1f);
+        }
+        catch (Exception ex)
+        {
+            LightLogger.LogWarning($"[HelpScreen.AcquireText] {ex.Message}");
+        }
+
+        return slot.Tmp;
+    }
+
+    /// <summary>把文字内容、样式与尺寸写进 TMP（不新建对象）。</summary>
+    private static void ApplyText(TextMeshPro tmp, string text, float fontSize,
+        TextAlignmentOptions alignment, float width)
+    {
+        tmp.text = text;
+        ApplyConfigTextStyle(tmp, fontSize);
+        tmp.alignment = alignment;
+        tmp.color = UnityEngine.Color.white;
+        tmp.enableWordWrapping = alignment != TextAlignmentOptions.Center;
+
+        tmp.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        tmp.rectTransform.sizeDelta = new Vector2(width, tmp.preferredHeight + 0.1f);
+        tmp.ForceMeshUpdate();
+        tmp.rectTransform.sizeDelta = new Vector2(width, tmp.preferredHeight + 0.1f);
+        tmp.ForceMeshUpdate();
+    }
+
+    /// <summary>取一个按钮（池化：已有的改文字/回调复用，没有才新建）。</summary>
+    private static HudUIButton AcquireButton(HudUIWindow win, string text, Vector2 size, Action onClick,
+        float fontSize = RoleFontSize)
+    {
+        HudUIButton btn;
+        if (_btnUsed < _btnPool.Count)
+        {
+            btn = _btnPool[_btnUsed];
+            btn.SetVisible(true);
+            btn.SetSize(size);
+        }
+        else
+        {
+            btn = HudUIButton.Create(win.Screen.transform, text, size, null);
+            _btnPool.Add(btn);
+        }
+        _btnUsed++;
+
+        btn.SetText(text);
+        btn.SetOnClick(onClick);
+        SetButtonFont(btn, fontSize);
+        return btn;
+    }
+
+    /// <summary>底部翻页栏（固定在窗口下部，不参与流水线）。</summary>
+    private static void AddPager(HudUIWindow win, int pages, Action<int> onChange)
+    {
+        if (pages <= 1) return;
+
+        try
+        {
+            int page = _page;
+            var size = new Vector2(PagerBtnW, PagerBtnH);
+
+            var prev = AcquireButton(win, Language.Translate("help.page.prev", "上一页"), size,
+                () => { if (page > 0) onChange(page - 1); }, PagerFontSize);
+            prev.SetPosition(new Vector3(-1.15f, PagerY, -1f));
+
+            var next = AcquireButton(win, Language.Translate("help.page.next", "下一页"), size,
+                () => { if (page < pages - 1) onChange(page + 1); }, PagerFontSize);
+            next.SetPosition(new Vector3(1.15f, PagerY, -1f));
+
+            AcquireText(win, $"{page + 1} / {pages}", PagerFontSize, PagerY);
+        }
+        catch (Exception ex)
+        {
+            LightLogger.LogWarning($"[HelpScreen.AddPager] {ex.Message}");
         }
     }
 
@@ -898,39 +1250,11 @@ public static class HelpScreen
     // =====================================================================
 
     /// <summary>
-    /// 在**指定 y** 写一行字。
-    ///
-    /// ⚠️ 网格页/文字页的排版全是手工定位的，而 <c>AddText</c> 是纵向流水 ——
-    ///    所以这里"加完立刻挪到目标 y"，并且这些页面**不再混用流水线内容**，
-    ///    免得两套坐标互相打架（旧版就是因此文字压到按钮上）。
-    /// </summary>
-    private static void AddFixedText(HudUIWindow win, string text, float fontSize, float y,
-        TextAlignmentOptions alignment = TextAlignmentOptions.Center, float x = 0f, float? width = null)
-    {
-        var tmp = win.AddText(text, fontSize, alignment);
-        try
-        {
-            ApplyConfigTextStyle(tmp, fontSize);
-
-            // 分栏用：左对齐文字必须自己收窄 rect，否则会从窗口左边一直排到右边
-            if (tmp != null && width.HasValue)
-                tmp.rectTransform.sizeDelta = new Vector2(width.Value, tmp.rectTransform.sizeDelta.y);
-
-            // ⚠️⚠️ AddText 把 TMP 挂在 "Text" **子物体**里（TMP 是子物体，见 HudUI.AddText）。
-            //      直接挪 TMP 只会在父物体内部再偏一次 → 双重偏移（文字跑到页签栏上面/压在按钮上）。
-            //      **必须挪父物体。**
-            var holder = tmp != null ? tmp.transform.parent : null;
-            if (holder != null) holder.localPosition = new Vector3(x, y, -1f);
-        }
-        catch { }
-    }
-
-    /// <summary>
     /// 把一段文字套成**配置项 UI 那套样式**（照抄 <c>RoleInfoPanel.MakeLine</c> / <c>RoleListPage</c>）：
     ///   · 字体 = <see cref="MenuTextTemplate2"/>（简中字体，Nebula 同款）
     ///   · **Bold**（用户要求：除特殊说明所有自建文字都 Bold）
-    ///   · 关掉 autoSizing 并锁死 fontSize（AGENTS §12.2：开着 autoSizing 时 fontSize 完全无效）
-    ///   · overflow = Overflow（AGENTS §12.3：Truncate 会把放大的字整段裁掉）
+    ///   · 关掉 autoSizing 并锁死 fontSize（开着 autoSizing 时 fontSize 完全无效）
+    ///   · overflow = Overflow（Truncate 会把放大的字整段裁掉）
     /// </summary>
     private static void ApplyConfigTextStyle(TextMeshPro? tmp, float fontSize)
     {
@@ -955,89 +1279,10 @@ public static class HelpScreen
         }
     }
 
-    /// <summary>
-    /// 把窗口里**所有**文字统一成配置项 UI 的字体 + Bold（字号保持各自设定）。
-    /// **必须在内容全部建完之后调**（页签按钮、网格按钮、正文的 TMP 都是建的时候才出现的）。
-    /// </summary>
-    private static void ApplyConfigTextStyleAll(HudUIWindow win)
-    {
-        try
-        {
-            var font = MenuTextTemplate2.Font;
-            var mat = MenuTextTemplate2.FontMaterial;
-            if (font == null) return;
-
-            int n = 0;
-            foreach (var tmp in win.Screen.GetComponentsInChildren<TextMeshPro>(true))
-            {
-                if (tmp == null) continue;
-                tmp.font = font;
-                if (mat != null) tmp.fontSharedMaterial = mat;
-                tmp.fontStyle = FontStyles.Bold;      // 字号不动，只统一字体和粗体
-                n++;
-            }
-            LightLogger.Log($"[HelpScreen] 已把 {n} 段文字套成配置项 UI 样式（简中字体 + Bold）");
-        }
-        catch (Exception ex)
-        {
-            LightLogger.LogWarning($"[HelpScreen.ApplyConfigTextStyleAll] {ex.Message}");
-        }
-    }
-
     /// <summary>把按钮文字设成配置项 UI 样式（HudUIButton 内部 TMP 默认自动缩放，字号不受控）。</summary>
     private static void SetButtonFont(HudUIButton? btn, float size)
     {
         try { ApplyConfigTextStyle(btn?.Text, size); } catch { }
-    }
-
-    /// <summary>建一个手工定位的按钮（并登记，切页时一起销毁）。</summary>
-    private static HudUIButton CreateRawButton(HudUIWindow win, string text, Vector2 size, Action onClick,
-        float fontSize = RoleFontSize)
-    {
-        var btn = HudUIButton.Create(win.Screen.transform, text, size, onClick);
-        SetButtonFont(btn, fontSize);
-        TrackTemp(btn.GameObject);
-        return btn;
-    }
-
-    /// <summary>底部翻页栏（固定在窗口下部，不参与流水线）。</summary>
-    private static void AddPager(HudUIWindow win, int pages, Action<int> onChange)
-    {
-        if (pages <= 1) return;
-
-        try
-        {
-            int page = _page;
-            var size = new Vector2(PagerBtnW, PagerBtnH);
-
-            var prev = CreateRawButton(win, Language.Translate("help.page.prev", "上一页"), size,
-                () => { if (page > 0) onChange(page - 1); }, PagerFontSize);
-            prev.SetPosition(new Vector3(-1.15f, PagerY, -1f));
-
-            var next = CreateRawButton(win, Language.Translate("help.page.next", "下一页"), size,
-                () => { if (page < pages - 1) onChange(page + 1); }, PagerFontSize);
-            next.SetPosition(new Vector3(1.15f, PagerY, -1f));
-
-            AddFixedText(win, $"{page + 1} / {pages}", PagerFontSize, PagerY);
-        }
-        catch (Exception ex)
-        {
-            LightLogger.LogWarning($"[HelpScreen.AddPager] {ex.Message}");
-        }
-    }
-
-    private static void TrackTemp(GameObject? obj)
-    {
-        if (obj != null) _temp.Add(obj);
-    }
-
-    private static void DestroyTemp()
-    {
-        foreach (var obj in _temp)
-        {
-            try { if (obj != null) UnityEngine.Object.Destroy(obj); } catch { }
-        }
-        _temp.Clear();
     }
 
     /// <summary>把文字染成指定颜色（TMP 富文本）。</summary>
@@ -1054,9 +1299,68 @@ public static class HelpScreen
         }
     }
 
+    // =====================================================================
+    // 数据（开窗时失效一次，切页/翻页直接用缓存）
+    // =====================================================================
+
+    /// <summary>清空缓存：每次开窗调用一次，保证配置改动后数据是最新的。</summary>
+    private static void InvalidateCaches()
+    {
+        _rolesCache = null;
+        _rowsCache = null;
+        _allocCache = null;
+    }
+
     /// <summary>按注册序号（再按内部名）排序的职业列表，保证各页显示稳定</summary>
-    private static List<RoleTemplate> SortedRoles() =>
-        RoleRegistry.AllRoles.OrderBy(r => r.Id).ThenBy(r => r.CodeName).ToList();
+    private static List<RoleTemplate> SortedRoles()
+    {
+        return _rolesCache ??= RoleRegistry.AllRoles.OrderBy(r => r.Id).ThenBy(r => r.CodeName).ToList();
+    }
+
+    private static List<GridRow> RoleRows()
+    {
+        return _rowsCache ??= BuildRoleRows(SortedRoles());
+    }
+
+    /// <summary>分配信息行（MaxCount==0 显示不参与分配）</summary>
+    private static string AllocLine(RoleTemplate role)
+    {
+        _allocCache ??= new Dictionary<RoleTemplate, string>();
+        if (_allocCache.TryGetValue(role, out var cached)) return cached;
+
+        string result;
+        try
+        {
+            // 统一走分配器那两个入口（它们已经带夹紧），保证帮助页写的和真正会出的一致
+            int maxCount = Light.Roles.Assignment.StandardRoleAllocator.GetMaxCount(role);
+            int chance = Light.Roles.Assignment.StandardRoleAllocator.GetChance(role);
+            int guaranteed = role.Allocation.GuaranteedCount;
+
+            if (maxCount <= 0)
+            {
+                result = role.Name + ": " + Language.Translate("help.overview.noAssign", "不参与分配");
+            }
+            else
+            {
+                if (guaranteed > maxCount) guaranteed = maxCount;
+
+                string text = $"{role.Name} × {maxCount}";
+                if (guaranteed > 0)
+                    text += $" ({Language.Translate("help.overview.guaranteed", "必出")} {guaranteed})";
+                else if (chance < 100)
+                    text += $" ({Language.Translate("help.overview.chance", "概率")} {chance}%)";
+                result = text;
+            }
+        }
+        catch (Exception ex)
+        {
+            LightLogger.LogError("HelpScreen.AllocLine", ex);
+            result = Language.Translate("help.page.error", "该页面加载失败");
+        }
+
+        _allocCache[role] = result;
+        return result;
+    }
 
     private static string GetCategoryName(RoleCategory category) => category switch
     {
@@ -1064,39 +1368,6 @@ public static class HelpScreen
         RoleCategory.Neutral => Language.Translate("role.category.neutral", "中立"),
         _ => Language.Translate("role.category.crewmate", "船员"),
     };
-
-    /// <summary>分配信息行（MaxCount==0 显示不参与分配）</summary>
-    private static string GetAllocationLine(RoleTemplate role)
-    {
-        try
-        {
-            // ⚠️ 2026-10-06 审查 #17：原来直接读 `role.Allocation.*`（**代码里的默认值**），
-            //   而实际分配读的是 `role.X.count` / `role.X.chance` **配置** →
-            //   房主改过配置后，帮助页写的和真正会出的**不一致**（用户看到的规则说明是错的）✗
-            //   现在统一走分配器那两个入口（它们已经带夹紧）。
-            int maxCount = Light.Roles.Assignment.StandardRoleAllocator.GetMaxCount(role);
-            int chance = Light.Roles.Assignment.StandardRoleAllocator.GetChance(role);
-            int guaranteed = role.Allocation.GuaranteedCount;
-
-            if (maxCount <= 0)
-                return role.Name + ": " + Language.Translate("help.overview.noAssign", "不参与分配");
-
-            // 帮助页的"必出 N"必须和分配器一致（分配器会把 GuaranteedCount 夹到 [0, MaxCount]）
-            if (guaranteed > maxCount) guaranteed = maxCount;
-
-            string text = $"{role.Name} × {maxCount}";
-            if (guaranteed > 0)
-                text += $" ({Language.Translate("help.overview.guaranteed", "必出")} {guaranteed})";
-            else if (chance < 100)
-                text += $" ({Language.Translate("help.overview.chance", "概率")} {chance}%)";
-            return text;
-        }
-        catch (Exception ex)
-        {
-            LightLogger.LogError("HelpScreen.GetAllocationLine", ex);
-            return Language.Translate("help.page.error", "该页面加载失败");
-        }
-    }
 
     private static string GetBoolText(bool value) =>
         value ? Language.Translate("options.on", "开") : Language.Translate("options.off", "关");

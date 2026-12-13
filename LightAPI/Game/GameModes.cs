@@ -67,7 +67,9 @@ public static class GameModeManager
     }
     internal static bool ApplyRemote(string id)
     {
-        if (IsRoundActive || GameModeRegistry.Get(id) == null) return false;
+        // 客户端要接受"开局后才到"的模式同步：房主在 IsRoundActive 时不会发 Select，
+        // 所以不会有开局后改模式的包；这里若拒绝，晚加入/晚到的客户端会整局停在 Standard。
+        if (GameModeRegistry.Get(id) == null) return false;
         CurrentId = id;
         EndGameManager.OnNewGameStart();
         ModeChanged?.Invoke(id);

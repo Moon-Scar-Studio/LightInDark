@@ -358,16 +358,23 @@ public class TextFieldBehaviour : MonoBehaviour
         }
     }
 
-    public void LoseFocus()
+    public void LoseFocus() => LoseFocus(false);
+
+    /// <param name="resetIme">
+    /// **只在输入框被禁用/销毁时传 true**：关闭全局输入法，否则关掉窗口回到游戏后
+    /// 按 WASD 会被输入法吃掉（弹出候选窗而不是移动）。
+    /// 普通失焦（点别处 / 回车 / Esc）**不能写**：原版聊天框可能刚把全局设为 On，
+    /// 覆盖成 Off 会让聊天框中文打不进去。
+    /// </param>
+    public void LoseFocus(bool resetIme)
     {
         try
         {
-            // ★★ 2026-10-06 根因（读原版 TextBoxTMP 才看清）：
-            //    原来这里（提前返回**之前**）会把全局输入法"还原"成进入编辑前的旧值 ✗
-            //    而那个旧值往往是游戏 `TextBoxTMP.LoseFocus()` 设的 **`Off`**（=关闭输入法）✗✗
-            //    → 玩家一打开聊天框（原版 GiveFocus 设了 `On` ✓），只要我们的文本框碰巧也走一次
-            //      失焦，就把 `On` 覆盖成 `Off` → **中文压根打不进去、跟没打似的** ✓✓
-            //    → 现在**什么都不写** ✓：游戏的每次焦点切换都会自己重设（GiveFocus/LoseFocus）✓
+            if (resetIme)
+            {
+                try { Input.imeCompositionMode = IMECompositionMode.Off; } catch { }
+            }
+
             if (ValidField != this) return;
 
             ValidField = null;
@@ -577,13 +584,13 @@ public class TextFieldBehaviour : MonoBehaviour
         catch { }
     }
 
-    public void OnDisable() => LoseFocus();
+    public void OnDisable() => LoseFocus(true);
 
     public void OnDestroy()
     {
         try
         {
-            LoseFocus();
+            LoseFocus(true);
             GUITextField.RemoveField(this);
         }
         catch (Exception ex)

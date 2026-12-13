@@ -24,12 +24,9 @@ public static class HelpKeyPatch
             // H 打开
             if (Input.GetKeyDown(KeyCode.H) && CanOpenHelp())
                 HelpScreen.TryOpenHelpScreen();
-            // F1 快捷查看自己职业
-            if (Input.GetKeyDown(KeyCode.F1))
-            {
-                if (HelpScreen.OpenedAnyHelpScreen) HelpScreen.TryCloseHelpScreen();
-                else HelpScreen.TryOpenMyInfo();
-            }
+
+            // 详情窗口箭头的悬浮样式：每帧摆正，不依赖 PassiveButton 的 OnMouseOut
+            HelpScreen.TickNavHover();
         }
         catch (System.Exception)
         {

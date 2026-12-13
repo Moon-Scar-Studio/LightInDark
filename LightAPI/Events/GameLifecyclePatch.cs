@@ -49,6 +49,11 @@ namespace LightInDark.Events
             try
             {
                 LightLogger.Log("[DeepLifecycle] ShipStatus.Begin 触发（角色分配完成后）");
+
+                // 客户端不跑 RoleManager.SelectRoles，Player 表只在这里补建（幂等）——
+                // 否则客户端整局没有职业、也没有自由模式的调试按钮。
+                try { LightInDark.Game.GameManager.Instance.Initialize(); } catch { }
+
                 EventTriggers.OnShipBegin();
             }
             catch (Exception ex)

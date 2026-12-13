@@ -70,6 +70,8 @@ public class Bait : RoleTemplate
                 .Replace("%ME%", MyPlayer.Name)
                 .Replace("%COLOR%", ColorUtility.ToHtmlStringRGB(MyPlayer.PlayerColor.ToUnityColor()));
 
+            // RemoteProcess 只发网络：发送端要先自己显示一次，否则投出诱饵的人看不到这条公告
+            ShowBaitMessage(content);
             RpcSendBaitMsg.Invoke(content);
         }
         // Nebula
@@ -83,13 +85,19 @@ public class Bait : RoleTemplate
         }
         public static RemoteProcess<string> RpcSendBaitMsg = new(
             "RpcSendBaitMsgs",
-            (content, _) =>
+            (content, _) => ShowBaitMessage(content));
+
+        private static void ShowBaitMessage(string content)
+        {
+            try
             {
                 var pc = PlayerControl.LocalPlayer;
                 string orig = pc.name;
                 pc.SetName("<color=#00FFFF>Bait Message</color>");
                 HudManager.Instance.Chat.AddChat(pc, content);
                 pc.SetName(orig);
-            });
+            }
+            catch { }
+        }
     }
 }

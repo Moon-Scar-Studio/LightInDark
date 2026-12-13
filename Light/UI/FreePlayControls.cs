@@ -15,6 +15,7 @@ internal static class FreePlayControls
     private static readonly List<LightInDark.UI.Ability.AbilityButton> _buttons = new();
     private static Player? _owner;
     private static bool _failed;
+    private static bool _logged;
 
     internal static void Tick()
     {
@@ -36,7 +37,14 @@ internal static class FreePlayControls
             }
 
             var local = Player.LocalPlayer;
-            if (local == null || local.Control == null) return;
+            if (local == null || local.Control == null)
+            {
+                // 玩家表在死亡/换局后会被清理，用原版本地玩家兜底（GetPlayer 会按需补建存活玩家）
+                var pc = PlayerControl.LocalPlayer;
+                if (pc == null) return;
+                local = Player.Get(pc.PlayerId);
+                if (local == null || local.Control == null) return;
+            }
 
             if (_owner != local || _buttons.Exists(b => b == null || b.IsDeadObject))
             {
@@ -45,6 +53,15 @@ internal static class FreePlayControls
             }
 
             if (_buttons.Count == 0) Create(local);
+
+            if (_buttons.Count > 0 && !_logged)
+            {
+                _logged = true;
+                var first = _buttons[0];
+                LightLogger.Log($"[FreePlayControls] 诊断 local={local.Control.PlayerId} isLocal={local.IsLocal} " +
+                                $"allow={GameModeManager.AllowRoleChanges} buttons={_buttons.Count} " +
+                                $"hasUI={first != null && first.HasUI}");
+            }
         }
         catch (Exception ex)
         {
