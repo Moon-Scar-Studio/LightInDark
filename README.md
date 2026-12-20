@@ -31,7 +31,7 @@
 - 支持平台：Steam  
 
 ## Bug报告 & 做出贡献
-<p align="center">发现Bug、提出建议，您可以在本仓库的 <a href="https://github.com/AfishMW/LightInDark/issues/new/choose">Issue</a> 页面提交。</p>
+<p align="center">发现Bug、提出建议，您可以在本仓库的 <a href="https://github.com/Moon-Scar-Studio/LightInDark/issues/new/choose">Issue</a> 页面提交。</p>
 
 <p align="center">或者，您也可以发送一封电子邮件到<b>hvtXsvc@Outlook.com</b>,并在其中附上建议概念图或者Bug复现方法及日志</p>
 
