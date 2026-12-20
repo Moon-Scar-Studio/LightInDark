@@ -404,3 +404,5 @@ VerificationServer/publish/
 VerificationServer/publish-linux/
 VerificationServer/*.zip
 VerificationServer/**/data/
+
+Docs/
