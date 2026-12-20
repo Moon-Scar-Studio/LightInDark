@@ -24,8 +24,6 @@
 ## 模组简介
 - 本项目是游戏Among Us的 **All-Client(全客户端)** 模组，添加了对游戏的优化、更多的职业、诸多功能等。  
 
-内置“半糖的衣柜”装扮包：59 顶帽子、34 件面饰，可在衣柜分类中选择。
-素材署名、迁移说明与验证范围见 [NOS 半糖衣柜迁移](Docs/NOS半糖衣柜迁移.md)。
 ## 兼容性
 
 - 支持平台：Steam  
@@ -33,32 +31,14 @@
 ## Bug报告 & 做出贡献
 <p align="center">发现Bug、提出建议，您可以在本仓库的 <a href="https://github.com/Moon-Scar-Studio/LightInDark/issues/new/choose">Issue</a> 页面提交。</p>
 
-<p align="center">或者，您也可以发送一封电子邮件到<b>hvtXsvc@Outlook.com</b>,并在其中附上建议概念图或者Bug复现方法及日志</p>
 
 ---
-
-## 贡献者
-
-### 感谢以下开发者对于Light In Dark的贡献
-<details>
-<summary>开发者</summary>
-<a href="https://github.com/AfishMW/LightInDark/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=AfishMW/LightInDark" />
-</a>
-</details>
-
-<details>
-<summary>画师</summary>
-
-- 画师没注册过Github。帮帮我们。
-</details>
-
 
 ## 参考来源
 
 **※ 不分先后顺序**
 - [FinalSuspect](https://github.com/Slok7565/FinalSuspect) 从该项目得知了如何更改服务器下拉选择框排版以及背景图替换的正确方式。  
-- [Nebula on The Ship](https://github.com/Dolly1016/Nebula) 许多API的Util部分、Role注册、Button排版以及注册源于NoS，同时**参考了其 UI 的创建方式**（`MetaScreen` / `DesignerTool` 那套窗口与页签的画法）。  
+- [Nebula on The Ship](https://github.com/Dolly1016/Nebula) 许多API的Util部分、Role注册、Button排版以及注册源于NoS，同时**参考了其 UI 的创建方式**。  
 - [AUnlocker](https://github.com/astra1dev/AUnlocker) 装扮解锁、会议中显示任务面板均源于此项目。   
 - [TownofNext-Edited](https://github.com/qin-qwq/TownofNext-Edited) 从此项目了解了更改文本框上方limit文字的方法以及聊天框复制粘贴全选功能。  
 - [Reactor](https://github.com/NuclearPowered/Reactor) 从此项目了解了自定义RPC的正确注册方式。  
