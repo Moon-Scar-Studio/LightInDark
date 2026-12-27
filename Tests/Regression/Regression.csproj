@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../LightAPI/UI/Ability/HudGrid.cs" Link="Production/HudGrid.cs" />
+    <Compile Include="../../LightAPI/UI/Ability/HudLayoutSettings.cs" Link="Production/HudLayoutSettings.cs" />
     <Compile Include="../../LightAPI/Handshake/HandshakeCrypto.cs" Link="Production/HandshakeCrypto.cs" />
     <Compile Include="../../Light/Handshake/HandshakeManager.cs" Link="Production/HandshakeManager.cs" />
     <Compile Include="../../Light/Handshake/HandshakeModeOption.cs" Link="Production/HandshakeModeOption.cs" />

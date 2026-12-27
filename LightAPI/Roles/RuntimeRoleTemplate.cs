@@ -191,6 +191,9 @@ namespace LightInDark.Roles
         /// <summary>任意玩家被放逐时（`e.Exiled` 是被放逐者；平票时为空）。</summary>
         protected virtual void OnExiled(Events.PlayerExileEvent e) { }
 
+        /// <summary>放逐演出收尾时（`e.ExiledPlayerId` 为空表示无目标）。</summary>
+        protected virtual void OnExileSceneEnded(Events.ExileSceneEndEvent e) { }
+
         /// <summary>任意玩家断开连接时。</summary>
         protected virtual void OnDisconnected(Events.PlayerDisconnectEvent e) { }
 

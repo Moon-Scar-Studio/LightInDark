@@ -184,7 +184,7 @@ public static class HandshakeManager
             foreach (var pid in new List<byte>(_names.Keys))
                 if (GetPlayerControl(pid) == null) { RestoreNameColor(pid); CleanupPlayer(pid); }
             foreach (var pc in PlayerControl.AllPlayerControls)
-                if (pc != null && pc != PlayerControl.LocalPlayer && pc.Data != null && !pc.Data.Disconnected)
+                if (pc != null && !pc.isDummy && pc != PlayerControl.LocalPlayer && pc.Data != null && !pc.Data.Disconnected)
                     OnPlayerJoined(pc.PlayerId, pc.Data.PlayerName);
             float timeout = Mathf.Clamp(LightPlugin.LightSettingsData?.HandshakeTimeoutSeconds ?? 10f, 1f, 60f);
 

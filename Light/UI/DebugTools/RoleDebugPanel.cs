@@ -395,7 +395,12 @@ public static class RoleDebugPanel
             }
 
             if (LightInDark.Game.GameModeManager.AllowRoleChanges)
-                LightInDark.RPCs.RpcDefinitions.RequestFreePlayRole(me.Control.PlayerId, role.CodeName);
+            {
+                if (AmongUsClient.Instance != null && AmongUsClient.Instance.AmHost)
+                    LightInDark.RPCs.RpcDefinitions.SetRoleByCode(me.Control.PlayerId, role.CodeName, null);
+                else
+                    LightInDark.RPCs.RpcDefinitions.RequestFreePlayRole(me.Control.PlayerId, role.CodeName);
+            }
             else
                 me.SetRole(role);
             LightLogger.Log($"[RoleDebugPanel] 已切换职业 → {role.Name}（{role.CodeName} / {role.RoleCategory}）");

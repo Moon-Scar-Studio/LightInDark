@@ -80,6 +80,8 @@ namespace UnityEngine
         public Transform parent;
         public readonly List<Transform> Children = new();
         public Vector3 localPosition, localScale = Vector3.one, position;
+        public Vector3 lossyScale => localScale;
+        public Vector3 InverseTransformPoint(Vector3 point) => point - position;
         public Quaternion localRotation;
         public int childCount => Children.Count;
         public void SetParent(Transform p, bool world = true) { parent?.Children.Remove(this); parent = p; p?.Children.Add(this); }
@@ -91,6 +93,8 @@ namespace UnityEngine
         public float x = x, y = y;
         public static float Distance(Vector2 a, Vector2 b) => MathF.Sqrt((a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y));
         public static implicit operator Vector2(Vector3 a) => new(a.x, a.y);
+        public static implicit operator Vector3(Vector2 a) => new(a.x, a.y, 0);
+        public static Vector2 operator *(Vector2 v, float scale) => new(v.x * scale, v.y * scale);
     }
     public struct Vector3(float x, float y, float z)
     {
@@ -98,16 +102,34 @@ namespace UnityEngine
         public static Vector3 zero => new(0,0,0);
         public static Vector3 one => new(1,1,1);
         public static Vector3 operator +(Vector3 a, Vector3 b) => new(a.x+b.x,a.y+b.y,a.z+b.z);
+        public static Vector3 operator -(Vector3 a, Vector3 b) => new(a.x-b.x,a.y-b.y,a.z-b.z);
         public static Vector3 operator *(Vector3 a, float b) => new(a.x*b,a.y*b,a.z*b);
     }
     public struct Vector4 { public float x, y, z, w; }
-    public struct Quaternion { public static Quaternion identity => new(); }
-    public struct Color(float r, float g, float b, float a)
+    public struct Rect(float x, float y, float width, float height)
     {
-        public float r = r, g = g, b = b, a = a;
+        public float x = x, y = y, width = width, height = height;
+        public Vector2 size => new(width, height);
+    }
+    public struct Bounds
+    {
+        public Vector3 center, size;
+        public Vector3 extents => size * 0.5f;
+        public Vector3 min => center - extents;
+        public Vector3 max => center + extents;
+    }
+    public struct Quaternion { public static Quaternion identity => new(); }
+    public record struct Color(float r, float g, float b, float a)
+    {
         public static Color white => new(1,1,1,1);
     }
-    public class Sprite : Object { public Vector2[] uv = [new(0,0),new(1,1)]; }
+    public class Sprite : Object
+    {
+        public Vector2[] uv = [new(0,0),new(1,1)];
+        public Rect rect = new(0, 0, 1, 1);
+        public Vector2 pivot = new(0.5f, 0.5f);
+        public Bounds bounds = new() { size = Vector3.one };
+    }
     public class Material : Object
     {
         public Material(Material source) { }
@@ -122,6 +144,7 @@ namespace UnityEngine
         public Material material = new(new Shader());
         public Color color = Color.white;
         public int sortingLayerID, sortingOrder;
+        public Bounds bounds => new() { center = transform.position, size = sprite?.bounds.size ?? Vector3.zero };
     }
     public enum KeyCode { None, Q, F, G }
     public static class Time { public static int frameCount; public static float deltaTime = 0.1f, unscaledTime; }
@@ -132,7 +155,13 @@ namespace UnityEngine
         public static bool GetKeyDown(KeyCode key) => Pressed.Contains(key);
         public static bool GetMouseButtonDown(int button) => false;
     }
-    public static class Mathf { public static int CeilToInt(float value) => (int)Math.Ceiling(value); }
+    public static class Random { public static Vector2 insideUnitCircle => new(0.5f, 0); }
+    public static class Mathf
+    {
+        public static int CeilToInt(float value) => (int)Math.Ceiling(value);
+        public static float Max(float a, float b) => Math.Max(a, b);
+        public static float Clamp(float v, float min, float max) => Math.Clamp(v, min, max);
+    }
     public class Camera : Component { public static Camera main; public Vector3 WorldToScreenPoint(Vector3 p) => p; }
 }
 namespace UnityEngine.Events
@@ -148,6 +177,7 @@ namespace UnityEngine.Events
 namespace UnityEngine.UI { public class Button { public class ButtonClickedEvent : UnityEngine.Events.UnityEvent { } } }
 namespace TMPro
 {
+    public class TMP_FontAsset : UnityEngine.Object { }
     public enum FontStyles { Normal, Bold }
     public class TextMeshPro : Behaviour
     {
@@ -155,6 +185,9 @@ namespace TMPro
         public Color color;
         public bool enableAutoSizing;
         public FontStyles fontStyle;
+        public TMP_FontAsset font;
+        public Material fontSharedMaterial;
+        public float outlineWidth;
         public void SetText(string value) => text = value;
         public void SetSharedMaterial(Material material) { }
     }
@@ -173,6 +206,7 @@ namespace LightInDark.Core
     {
         public static readonly List<string> Errors = new();
         public static void Log(string text) { }
+        public static void LogVerbose(string text = "") { }
         public static void LogWarning(string text) => Errors.Add(text);
         public static void LogError(string text, Exception error) => Errors.Add(text + ": " + error.Message);
     }
@@ -237,7 +271,7 @@ public class ChatController { public ChatField freeChatField = new(); }
 public class HudManager : Behaviour
 {
     public static HudManager Instance;
-    public ActionButton AbilityButton, SecondaryAbilityButton, KillButton;
+    public ActionButton AbilityButton, SecondaryAbilityButton, KillButton, ImpostorVentButton;
     public UseButton UseButton;
     public bool IsIntroDisplayed;
     public ChatController Chat = new();
@@ -249,7 +283,8 @@ public class PlayerVoteArea : Behaviour { public byte PlayerId; public bool AmDe
 public class MeetingHud : Behaviour
 {
     public static MeetingHud Instance;
-    public PlayerVoteArea[] playerStates;
+    public IReadOnlyList<PlayerVoteArea> playerStates;
+    public PlayerVoteArea SkipVoteButton;
     public enum MeetingStates { Animating, Discussion, NotVoted, Voted, Results, Proceeding }
     public MeetingStates state = MeetingStates.Discussion;
     public void Start() { }
@@ -318,7 +353,7 @@ namespace LightInDark.Roles
         public LightInDark.Game.Player MyPlayer;
         public RoleTemplate Role = new();
         public string CodeName => Role.CodeName;
-        public bool Win;
+        public bool Win, HasOwnKillButton;
         public virtual bool CheckWin() => Win;
     }
     public class PlayerTracker
@@ -344,6 +379,10 @@ namespace LightInDark.UI.Ability
         public static HudGrid Ensure() => new();
         public void RegisterContent(HudContent content, bool left) { }
     }
+}
+namespace LightInDark.Modifiers.Buffs
+{
+    public static class BuffManager { public static void OnMeetingStart() { } }
 }
 namespace LightInDark.Events
 {

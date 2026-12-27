@@ -138,18 +138,9 @@ namespace LightInDark.Game
                 WinReason = "";
                 GameStartTime = DateTime.Now;
 
+                LocalPlayerData = null;
                 foreach (var pc in PlayerControl.AllPlayerControls)
-                {
-                    var data = new LightPlayerData
-                    {
-                        PlayerId = pc.PlayerId,
-                        PlayerName = pc.Data?.PlayerName ?? "Unknown",
-                        ColorId = pc.Data?.DefaultOutfit.ColorId ?? 0,
-                    };
-                    AllPlayerData.Add(data);
-                    if (pc == PlayerControl.LocalPlayer)
-                        LocalPlayerData = data;
-                }
+                    if (pc != null && pc.PlayerId != byte.MaxValue && pc.Data != null) AddPlayer(pc);
 
                 LightLogger.Log($"[PlayerData] 初始化 {AllPlayerData.Count} 名玩家数据");
             }
@@ -194,13 +185,31 @@ namespace LightInDark.Game
             }
         }
 
+        private static LightPlayerData AddPlayer(PlayerControl pc)
+        {
+            var data = new LightPlayerData
+            {
+                PlayerId = pc.PlayerId,
+                PlayerName = pc.Data.PlayerName ?? "Unknown",
+                ColorId = pc.Data.DefaultOutfit?.ColorId ?? 0,
+            };
+            AllPlayerData.Add(data);
+            if (pc == PlayerControl.LocalPlayer) LocalPlayerData = data;
+            return data;
+        }
+
         /// <summary>设置玩家初始分配职业</summary>
         public static void SetRole(byte playerId, string roleName)
         {
             try
             {
                 var data = GetData(playerId);
-                if (data == null) return;
+                if (data == null)
+                {
+                    var pc = GameManager.Instance.GetPlayer(playerId)?.Control;
+                    if (pc == null || pc.Data == null) return;
+                    data = AddPlayer(pc);
+                }
                 data.AssignedRoleName = roleName;
                 data.FinalRoleName = roleName;
                 LightLogger.Log($"[PlayerData] {data.PlayerName} 分配职业: {roleName}");

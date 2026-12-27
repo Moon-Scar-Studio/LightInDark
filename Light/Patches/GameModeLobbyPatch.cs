@@ -86,7 +86,6 @@ public static class GameModeLobbyPatch
     [HarmonyPriority(Priority.Last)]
     public static bool BeginGamePrefix(GameStartManager __instance)
     {
-        // AutoLoadPreset runs first: the final selection must also govern a click before the next Update.
         var mode = LobbyMode();
         if (mode == null) return true;
         ApplyMinimum(__instance, mode);
@@ -94,7 +93,8 @@ public static class GameModeLobbyPatch
         int count = data != null ? data.PlayerCount : 0;
         bool canStart = count > 0 && count >= Minimum(mode);
         LightLogger.Log($"[GameMode] 开局检查：{mode.Id}，人数={count}，最低人数={__instance.MinPlayers}，状态={__instance.startState}，允许={canStart}");
-        // Retain vanilla BeginGame -> ReallyBegin -> countdown -> FinallyBegin, including the handshake gate.
+        if (canStart && __instance.startState == GameStartManager.StartingStates.NotStarting)
+            GameModeManager.Select(mode.Id);
         return canStart;
     }
 

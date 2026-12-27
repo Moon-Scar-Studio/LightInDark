@@ -40,7 +40,7 @@ public static class EndGameManager
     }
 
     /// <summary>force bypasses mode/debug gates. Returns true when the host sent the end.</summary>
-    public static bool TryEndGame(VictoryResult result, bool force = false)
+    public static bool TryEndGame(VictoryResult result, bool force = false, bool preserveWinnerIds = false)
     {
         var client = AmongUsClient.Instance;
         var vanilla = global::GameManager.Instance;
@@ -51,7 +51,8 @@ public static class EndGameManager
         try
         {
             var context = VictoryRuntime.Capture(result.Reason);
-            result = VictoryRuntime.FinalizeWinners(context, VictoryRules.Normalize(context, result));
+            result = VictoryRules.Normalize(context, result);
+            if (!preserveWinnerIds) result = VictoryRuntime.FinalizeWinners(context, result);
             var ev = new GameTryEndEvent
             {
                 CrewmatesWin = result.TeamCode == Configuration.RoleCategory.Crewmate.ToString(),
@@ -63,6 +64,7 @@ public static class EndGameManager
             IsEnding = true;
             _forceEndRequested = force;
             RpcDefinitions.SyncVictory(result.Reason, result.TeamCode, result.WinnerIds.ToArray());
+            if (Result == null) return false;
             vanilla.RpcEndGame(ToVanillaReason(result.Reason), false);
             IsGameActive = false;
             return true;

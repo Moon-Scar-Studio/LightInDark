@@ -37,6 +37,7 @@ namespace UnityEngine
     {
         public Transform parent;
         public Vector3 localPosition, localScale = Vector3.one;
+        public Vector3 lossyScale => localScale;
         public string name { get => gameObject.name; set => gameObject.name = value; }
         public Vector3 position { get => parent == null ? localPosition : parent.position + localPosition; set => localPosition = parent == null ? value : value - parent.position; }
         public void SetParent(Transform value, bool worldPositionStays = true) { var p = position; parent = value; if (worldPositionStays) position = p; }
@@ -104,7 +105,7 @@ public class ActionButton : UnityEngine.Behaviour {}
 public class HudManager : UnityEngine.Behaviour
 {
     public static HudManager Instance;
-    public ActionButton UseButton, PetButton, SabotageButton, ReportButton, ImpostorVentButton, KillButton;
+    public ActionButton UseButton, PetButton, SabotageButton, ReportButton, ImpostorVentButton, KillButton, AbilityButton;
     public Notifier Notifier = new();
     public void Update() {}
 }
@@ -127,6 +128,7 @@ public class PlayerControl : UnityEngine.Behaviour
     public static PlayerControl LocalPlayer;
     public static readonly List<PlayerControl> AllPlayerControls=new();
     public byte PlayerId;
+    public bool isDummy;
     public uint NetId;
     public PlayerData Data=new();
     public Cosmetics cosmetics=new();

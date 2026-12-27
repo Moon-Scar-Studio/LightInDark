@@ -62,8 +62,9 @@ public static class GameModeManager
     {
         var client = AmongUsClient.Instance;
         if (client == null || !client.AmHost || IsRoundActive || GameModeRegistry.Get(id) == null) return false;
+        if (client.GameState is not (InnerNet.InnerNetClient.GameStates.Joined or InnerNet.InnerNetClient.GameStates.Started)) return false;
         RPCs.RpcDefinitions.SyncGameMode(id);
-        return true;
+        return CurrentId == id;
     }
     internal static bool ApplyRemote(string id)
     {
@@ -71,7 +72,8 @@ public static class GameModeManager
         // 所以不会有开局后改模式的包；这里若拒绝，晚加入/晚到的客户端会整局停在 Standard。
         if (GameModeRegistry.Get(id) == null) return false;
         CurrentId = id;
-        EndGameManager.OnNewGameStart();
+        if (AmongUsClient.Instance.GameState == InnerNet.InnerNetClient.GameStates.Started)
+            EndGameManager.OnNewGameStart();
         ModeChanged?.Invoke(id);
         return true;
     }

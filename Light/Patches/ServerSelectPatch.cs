@@ -1,9 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using HarmonyLib;
+using Light.UI.MainMenu;
+using TMPro;
+using UnityEngine.UI;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine.SceneManagement;
 using LightInDark.Core;
@@ -35,32 +36,133 @@ public class ServerSelectPatch
         }
     }
 }
-// From: Final Suspect 
-// 
-// Path：Patches/Game_Vanilla/ServerDropDownPatch.cs
 
-// ⚠️⚠️ **暂时停用**（类级 [HarmonyPatch] 注释掉 → PatchAll 跳过整个类）。
-//
-// 这是从参考模组抄来的老代码（见上面 "From: Final Suspect"），
-// 它用 `FillServerOptions_Prefix` 返回 false **整个替换**了原版的
-// `ServerDropdown.FillServerOptions`。
-//
-// 后果（实测堆栈，LightLog.log 的 [异常堆栈]）：
-//     SlicedAspectScaler.Update ()                     ← 原版每帧跑
-//       → AspectScaledAsset.ScaleObject ()
-//         → <ScaleObject>b__0 (AspectScaledSprite s)
-//           → UnityEngine.SpriteRenderer.get_size ()   ← NullReferenceException
-//
-// 原版那份实现里包含"把按钮的 SpriteRenderer 登记进 AspectScaledAsset"的步骤，
-// 我们的重写版跳过了其中一部分 → 那个 aspect scaler 的列表不完整，
-// 每帧遍历都会踩到空引用 → **进区域选择 / 点「本地」就无限刷 NRE**。
-// 用户反馈这正是"很久以前就有"的问题。
-//
-// 现在恢复原版行为。以后要再做服务器列表改造，必须**照着原版把
-// AspectScaledAsset 的登记一起做完**，而不是只摆位置和缩放。
-//
-// 注意：停用会连 `FillServerOptions_Postfix`（FindAGame 场景的重排）一起停掉，
-// 也就是两个场景都回到原版布局 —— 这是当前最安全的选择。
+[HarmonyPatch]
+internal static class EnterCodeServerPatch
+{
+    private static EnterCodeManager? _panel;
+    private static GameObject? _selector;
+    private static GameObject? _originalRow;
+    private static PassiveButton? _button;
+    private static ServerDropdown? _dropdown;
+    private static bool _rowWasActive;
+
+    [HarmonyPatch(typeof(MainMenuManager), nameof(MainMenuManager.OpenEnterCodeMenu))]
+    [HarmonyPostfix]
+    internal static void Open(MainMenuManager __instance)
+    {
+        Clear();
+        try
+        {
+            var panel = __instance.enterCodeButtons.GetComponentInChildren<EnterCodeManager>(true);
+            var create = __instance.createGameScreen;
+            if (panel == null || panel.serverText == null || create == null || create.serverButton == null ||
+                create.serverDropdown == null || LightServerList.AllowedRegions().Count == 0) return;
+
+            _panel = panel;
+            _originalRow = panel.serverText.transform.parent.gameObject;
+            _rowWasActive = _originalRow.activeSelf;
+            // 查询前原版信息容器可能隐藏，选服行独立挂在同一缩放层。
+            var parent = panel.fieldsContainer.transform.parent;
+            var template = create.serverButton.transform.parent;
+            _selector = UnityEngine.Object.Instantiate(template.gameObject, parent, false);
+            _selector.name = "LightEnterCodeServer";
+            _selector.SetActive(false);
+            var position = panel.fieldsContainer.transform.localPosition + _originalRow.transform.localPosition;
+            _selector.transform.localPosition = new Vector3(position.x, position.y, -5f);
+            var box = _selector.transform.Find(create.serverButton.name);
+            _button = box.GetComponentInChildren<PassiveButton>(true);
+            _button.OnClick = new Button.ButtonClickedEvent();
+            _button.OnClick.AddListener((Action)ShowOptions);
+
+            _dropdown = UnityEngine.Object.Instantiate(create.serverDropdown, _selector.transform, false);
+            _dropdown.gameObject.SetActive(false);
+            _dropdown.transform.localScale = Vector3.one;
+            var offset = create.serverDropdown.transform.localPosition - template.localPosition;
+            _dropdown.transform.localPosition = new Vector3(offset.x / template.localScale.x, offset.y / template.localScale.y, -10f);
+            UpdateLabel();
+            _originalRow.SetActive(false);
+            _selector.SetActive(true);
+            if (ControllerManager.Instance != null) ControllerManager.Instance.AddSelectableUiElement(_button, false);
+        }
+        catch (Exception ex)
+        {
+            Clear();
+            LightLogger.LogError("[选服] 输入代码界面初始化失败", ex);
+        }
+    }
+
+    private static void ShowOptions()
+    {
+        if (_panel == null || _dropdown == null) return;
+        if (_panel.enterCodeField.hasFocus) _panel.enterCodeField.LoseFocus();
+        if (_panel.loadingIcon.activeInHierarchy || _dropdown.gameObject.activeSelf) return;
+        _dropdown.Initialize((Action<string>)OnServerChanged, (Action)CloseOptions);
+        _dropdown.gameObject.SetActive(true);
+    }
+
+    private static void CloseOptions()
+    {
+        if (_dropdown != null) _dropdown.gameObject.SetActive(false);
+    }
+
+    private static void UpdateLabel(string? name = null)
+    {
+        name ??= RegionName(DestroyableSingleton<ServerManager>.Instance.CurrentRegion);
+        foreach (var label in _button!.GetComponentsInChildren<TextMeshPro>(true))
+        {
+            label.richText = true;
+            label.text = name;
+        }
+    }
+
+    private static void OnServerChanged(string name)
+    {
+        CloseOptions();
+        if (_panel == null) return;
+        UpdateLabel(name);
+        // 旧服的房间信息和令牌不能用于新服务器。
+        _panel.SetGameFields(false);
+        _panel.gameFound = null;
+        _panel.matchmakerToken = null;
+        _panel.enterCodeCheckmark.SetActive(false);
+        _panel.joinGamePassiveButton.SetButtonEnableState(false);
+        var field = _panel.enterCodeField;
+        if (!string.IsNullOrEmpty(field.text) && field.text.Length == field.characterLimit)
+            _panel.LookForGame();
+    }
+
+    internal static string RegionName(IRegionInfo region) =>
+        DestroyableSingleton<TranslationController>.Instance.GetStringWithDefault(
+            region.TranslateName, region.Name, new Il2CppReferenceArray<Object>(0));
+
+    internal static bool Owns(ServerDropdown dropdown) => _dropdown != null && _dropdown == dropdown;
+
+    [HarmonyPatch(typeof(EnterCodeManager), nameof(EnterCodeManager.OnDisable))]
+    [HarmonyPrefix]
+    internal static void OnDisable(EnterCodeManager __instance)
+    {
+        if (_panel == __instance) Clear();
+    }
+
+    private static void Clear()
+    {
+        if (_button != null && ControllerManager.Instance != null)
+            ControllerManager.Instance.RemoveSelectableUiElement(_button);
+        if (_selector != null)
+        {
+            _selector.SetActive(false);
+            UnityEngine.Object.Destroy(_selector);
+        }
+        if (_originalRow != null) _originalRow.SetActive(_rowWasActive);
+        _panel = null;
+        _originalRow = null;
+        _button = null;
+        _selector = null;
+        _dropdown = null;
+    }
+}
+
 [HarmonyPatch]
 public static class ServerDropDownPatch
 {
@@ -70,43 +172,43 @@ public static class ServerDropDownPatch
     {
         if (SceneManager.GetActiveScene().name == "FindAGame")
             return true;
-        const int maxPerColumn = 6;
-        const float columnWidth = 4.15f;
-        const float buttonSpacing = 0.5f;
-        // ⚠️ 走 LightServerList：**屏蔽官方服务器**（只保留 TranslateName == NoTranslation 的）
-        //    + 注入自带服务器。这是 UI 层过滤，没动网络层（见 LightServerList 的注释）。
-        //    过滤后为空时会自动回退成原列表，不会让下拉框空掉。
-        var regions = Light.UI.MainMenu.LightServerList.AllowedRegions()
-            .OrderBy(ServerManager.DefaultRegions.Contains).ToList();
-        var totalColumns = Mathf.Max(1, Mathf.CeilToInt(regions.Count / (float)maxPerColumn));
-        int num = 0;
-        int column = 0;
-        foreach (var regionInfo in regions)
+        bool enterCode = EnterCodeServerPatch.Owns(__instance);
+        int maxPerColumn = enterCode ? 5 : 6;
+        float columnWidth = enterCode ? 4.2f : 4.15f;
+        float buttonSpacing = enterCode ? 0.55f : 0.5f;
+        var regions = LightServerList.AllowedRegions().OrderBy(ServerManager.DefaultRegions.Contains).ToList();
+        var current = DestroyableSingleton<ServerManager>.Instance.CurrentRegion;
+        int originalCount = regions.Count;
+        int removed = regions.RemoveAll(region => region.Name == current.Name);
+        if (enterCode || removed > 0)
         {
-            var currentRegion = regionInfo;
-            if (DestroyableSingleton<ServerManager>.Instance.CurrentRegion.Name == regionInfo.Name)
-            {
-                __instance.defaultButtonSelected = __instance.firstOption;
-                __instance.firstOption.ChangeButtonText(
-                    DestroyableSingleton<TranslationController>.Instance.GetStringWithDefault(regionInfo.TranslateName,regionInfo.Name,new Il2CppReferenceArray<Object>(0)));
-                continue;
-            }
+            __instance.defaultButtonSelected = __instance.firstOption;
+            __instance.firstOption.ChangeButtonText(EnterCodeServerPatch.RegionName(current));
+        }
+        int options = enterCode ? regions.Count : originalCount;
+        int totalColumns = Math.Max(1, (options + maxPerColumn - 1) / maxPerColumn);
+        for (int i = 0; i < regions.Count; i++)
+        {
+            var region = regions[i];
             var serverListButton = __instance.ButtonPool.Get<ServerListButton>();
-
-            int row = num % maxPerColumn;
-            float xPos = (column - (totalColumns - 1) / 2f) * columnWidth;
-            float yPos = __instance.y_posButton - buttonSpacing * row;
+            float xPos = (i / maxPerColumn - (totalColumns - 1) / 2f) * columnWidth;
+            float yPos = __instance.y_posButton - buttonSpacing * (i % maxPerColumn);
 
             serverListButton.transform.localPosition = new Vector3(xPos, yPos, -1f);
             serverListButton.transform.localScale = Vector3.one;
 
-            serverListButton.Text.text = DestroyableSingleton<TranslationController>.Instance.GetStringWithDefault(regionInfo.TranslateName,regionInfo.Name,new Il2CppReferenceArray<Object>(0));
+            serverListButton.Text.text = EnterCodeServerPatch.RegionName(region);
             serverListButton.Text.ForceMeshUpdate();
             serverListButton.Button.OnClick.RemoveAllListeners();
-            serverListButton.Button.OnClick.AddListener((Action)(() => __instance.ChooseOption(currentRegion)));
+            serverListButton.Button.OnClick.AddListener((Action)(() => __instance.ChooseOption(region)));
             __instance.controllerSelectable.Add(serverListButton.Button);
-            num++;
-            if (num % maxPerColumn == 0) column++;
+        }
+        if (enterCode)
+        {
+            int rows = Math.Min(options, maxPerColumn);
+            __instance.background.transform.localPosition = new Vector3(0f, __instance.initialYPos - 0.3f * (rows - 1), 0f);
+            __instance.background.size = new Vector2(totalColumns * columnWidth, 0.6f * (1 + rows));
+            return false;
         }
         float backgroundHeight = 1.2f + buttonSpacing * (maxPerColumn - 1);
         float backgroundWidth = totalColumns > 1 ? columnWidth * (totalColumns - 1) + __instance.background.size.x : __instance.background.size.x;

@@ -71,10 +71,19 @@ namespace LightInDark.RPCs
         public static void SyncVictory(GameEndReason reason, string teamCode, byte[] winnerIds)
             => Game.EndGameManager.ApplyResult(reason, teamCode, winnerIds);
 
-        [LidRPC(OnlyHost = true)]
-        public static void SyncGameMode(string modeId) => GameModeManager.ApplyRemote(modeId);
+        [LidRPC(OnlyHost = true, AllowInLobby = true)]
+        public static void SyncGameMode(string modeId)
+        {
+            if (!GameModeManager.ApplyRemote(modeId)) return;
+            var client = AmongUsClient.Instance;
+            if (client.AmHost || client.GameState != InnerNet.InnerNetClient.GameStates.Started) return;
 
-        [LidRPC]
+            // 房客不经过房主的选角入口，在首批职业到达前建立同一份玩家表。
+            LightPlayerDataManager.Initialize();
+            Game.GameManager.Instance.Initialize();
+        }
+
+        [LidRPC(LocalExecute = false)]
         public static void RequestFreePlayRole(byte playerId, string roleCode)
         {
             try
@@ -83,22 +92,22 @@ namespace LightInDark.RPCs
                 if (client == null || !client.AmHost || !GameModeManager.IsRoundActive
                     || !GameModeManager.AllowRoleChanges) return;
 
-                // ⚠️⚠️ 2026-10-25 修（用户："自由模式多开为什么只有房主有切换职业"）：
-                //   旧代码是 `if (sender == byte.MaxValue) sender = LocalPlayer.PlayerId;` ✗
-                //   → 房主收到**别的客户端**的请求时，若来源解析不出来（MaxValue），
-                //     就把"发送者"当成**房主自己** → `sender != playerId` → **直接 return** ✗
-                //     表现就是"只有房主自己能换职业" ✓ 完全对上用户描述。
-                //   现在：**来源未知时不猜**（只信参数）；来源已知时才校验（防冒充）✓
                 byte sender = CustomRPC.CurrentSender;
-                if (sender != byte.MaxValue && sender != playerId)
+                if (sender == byte.MaxValue || sender != playerId)
                 {
                     LightLogger.LogWarning($"[RPC] RequestFreePlayRole 被拒绝：声称 {playerId}，实际来自 {sender}");
                     return;
                 }
 
                 var role = RoleRegistry.GetByName(roleCode);
-                if (role != null) SetRoleByCode(playerId, role.CodeName, null);
-                LightLogger.Log($"[RPC] 自由模式换职业：玩家 {playerId} → {roleCode}（请求者={sender}）");
+                if (role == null)
+                {
+                    LightLogger.LogWarning($"[RPC] RequestFreePlayRole 被拒绝：未知职业 {roleCode}");
+                    return;
+                }
+
+                SetRoleByCode(playerId, role.CodeName, null);
+                LightLogger.Log($"[RPC] 自由模式换职业请求已处理：玩家 {playerId} → {role.CodeName}");
             }
             catch (Exception ex)
             {
@@ -190,15 +199,15 @@ namespace LightInDark.RPCs
         /// <summary>玩家表还没建好就挂起（按 CodeName 存），否则立刻落地。两条 RPC 共用。</summary>
         private static void QueueOrApply(byte playerId, RoleTemplate definedRole, int[] arguments)
         {
+            if (playerId == byte.MaxValue) return;
             var gamePlayer = Game.GameManager.Instance.GetPlayer(playerId);
-            if (gamePlayer == null)
+            if (gamePlayer == null || gamePlayer.Control.Data == null)
             {
                 PendingRoles[playerId] = (definedRole.CodeName, arguments);
-                LightLogger.Log($"[RPC] SetRole({playerId},{definedRole.CodeName}) 早到 → 挂起，" +
-                                $"等 Player 表就绪后重放（当前挂起 {PendingRoles.Count} 条）");
                 return;
             }
 
+            PendingRoles.Remove(playerId);
             ApplyRole(gamePlayer, definedRole, arguments);
         }
 
@@ -225,34 +234,17 @@ namespace LightInDark.RPCs
             EventTriggers.OnPlayerRoleSet(gamePlayer.Control, gamePlayer.Role);
         }
 
-        /// <summary>
-        /// 重放挂起的职业 RPC —— **由 `GameManager.Initialize()` 在玩家表建好后调用**。
-        /// 没有这一步，早到的职业就永久丢了（客户端表现为"整局没职业"）。
-        /// </summary>
+        internal static void ClearPendingRoles() => PendingRoles.Clear();
+
         public static void FlushPendingRoles()
         {
             if (PendingRoles.Count == 0) return;
-            try
+            // 激活职业可能触发嵌套换职，只重放当前仍有效的最新记录。
+            foreach (byte id in new List<byte>(PendingRoles.Keys))
             {
-                var pending = new List<KeyValuePair<byte, (string CodeName, int[] Arguments)>>(PendingRoles);
-                PendingRoles.Clear();
-
-                int ok = 0, lost = 0;
-                foreach (var kv in pending)
-                {
-                    // ★ 按 CodeName 还原（审查 A3）：Id 会因注册顺序错位，CodeName 不会 ✓
-                    var role = RoleRegistry.GetByName(kv.Value.CodeName);
-                    var player = Game.GameManager.Instance.GetPlayer(kv.Key);
-                    if (role == null || player == null) { lost++; continue; }
-                    ApplyRole(player, role, kv.Value.Arguments);
-                    ok++;
-                }
-
-                LightLogger.Log($"[RPC] 重放挂起的职业 RPC：成功 {ok} 条" + (lost > 0 ? $"，{lost} 条找不到玩家/职业（已丢弃）" : ""));
-            }
-            catch (Exception ex)
-            {
-                LightLogger.LogError("RpcDefinitions.FlushPendingRoles", ex);
+                if (!PendingRoles.TryGetValue(id, out var pending)) continue;
+                var role = RoleRegistry.GetByName(pending.CodeName);
+                if (role != null) QueueOrApply(id, role, pending.Arguments);
             }
         }
 
@@ -390,7 +382,7 @@ namespace LightInDark.RPCs
         {
             try
             {
-                if (!GameModeManager.AllowRoleChanges) return;
+                if (!GameModeManager.AllowRoleChanges || CustomRPC.CurrentSender != playerId) return;
                 ReviveLocal(playerId);
             }
             catch (Exception ex)
@@ -806,7 +798,7 @@ namespace LightInDark.RPCs
 
         // ============ 踢出 ============
 
-        [LidRPC(OnlyHost = true)]
+        [LidRPC(OnlyHost = true, AllowInLobby = true)]
         public static void KickPlayer(byte playerId)
         {
             try
@@ -825,7 +817,7 @@ namespace LightInDark.RPCs
             }
         }
 
-        [LidRPC]
+        [LidRPC(OnlyHost = true, AllowInLobby = true)]
         public static void SetKickReason(byte targetPlayerId, string reason)
         {
             try
@@ -846,21 +838,15 @@ namespace LightInDark.RPCs
         // ============ 职业预定（/up） ============
 
         /// <summary>玩家预定下一局强制分配的职业（发送者 → 房主处理）</summary>
-        [LidRPC]
+        [LidRPC(AllowInLobby = true)]
         public static void RequestPinnedRole(byte senderPlayerId, string roleName)
         {
             try
             {
                 if (!AmongUsClient.Instance.AmHost) return;
 
-                // ★★ 审查 B11：**校验发送者身份** —— 不允许"替别人预定" ✓
-                //   原来 `senderPlayerId` 只是个**参数**、房主照单全收 ✗
-                //   → 任何客户端都能发"给 X 预定职业 Y"，而且日志里看起来完全合法 ✗
-                //   现在拿 `CustomRPC.CurrentSender`（RPC 层分发期间写入的**真实** PlayerId，
-                //   由承载该 RPC 的 InnerNetObject 推导 —— `CustomRPC.ResolveSenderId`）比对 ✓
-                //   `byte.MaxValue` = 来源不可信 / 本地直调 → 不拦 ✓
                 byte real = CustomRPC.CurrentSender;
-                if (real != byte.MaxValue && real != senderPlayerId)
+                if (real == byte.MaxValue || real != senderPlayerId)
                 {
                     LightLogger.LogWarning($"[RPC] **拒绝伪造来源的预定请求**：声称来自 playerId={senderPlayerId}，" +
                                            $"实际来自 playerId={real}（职业={roleName}）");
@@ -876,7 +862,7 @@ namespace LightInDark.RPCs
         }
 
         /// <summary>取消职业预定（发送者 → 房主处理）</summary>
-        [LidRPC]
+        [LidRPC(AllowInLobby = true)]
         public static void CancelPinnedRole(byte senderPlayerId)
         {
             try
@@ -885,7 +871,7 @@ namespace LightInDark.RPCs
 
                 // ★ 同 B11：也**不允许替别人取消**（取消他人的预定同样是越权 ✓）
                 byte real = CustomRPC.CurrentSender;
-                if (real != byte.MaxValue && real != senderPlayerId)
+                if (real == byte.MaxValue || real != senderPlayerId)
                 {
                     LightLogger.LogWarning($"[RPC] **拒绝伪造来源的取消请求**：声称={senderPlayerId} 实际={real}");
                     return;
@@ -907,7 +893,7 @@ namespace LightInDark.RPCs
         ///   现在改成**挂起 + 每帧补发**（AGENTS §4.2.3 的"时机不对就晚点做"）。
         /// ⚠️ 顺带修掉 `HudManager.Instance?.Chat`：`HudManager` 是 Unity 对象，假 null 时 `?.` 挡不住（§4.6.1）✗
         /// </summary>
-        [LidRPC]
+        [LidRPC(AllowInLobby = true)]
         public static void ShowSystemMessage(byte targetPlayerId, string message)
         {
             try
@@ -977,7 +963,7 @@ namespace LightInDark.RPCs
             }
         }
 
-        [LidRPC(OnlyHost = true)]
+        [LidRPC(OnlyHost = true, AllowInLobby = true)]
         public static void KickPlayerWithReason(byte playerId, string reason)
         {
             try

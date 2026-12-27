@@ -14,13 +14,11 @@ internal static class FreePlayControls
 {
     private static readonly List<LightInDark.UI.Ability.AbilityButton> _buttons = new();
     private static Player? _owner;
-    private static bool _failed;
-    private static bool _logged;
+    private static string _lastDiagnostic = "";
+    private static int _retryFrame;
 
     internal static void Tick()
     {
-        if (_failed) return;
-
         try
         {
             if (!GameModeManager.AllowRoleChanges)
@@ -36,15 +34,19 @@ internal static class FreePlayControls
                 return;
             }
 
+            var localControl = PlayerControl.LocalPlayer;
             var local = Player.LocalPlayer;
-            if (local == null || local.Control == null)
+            string state = $"mode={GameModeManager.CurrentId} allow=true pc={(localControl == null ? "null" : localControl.PlayerId.ToString())} " +
+                           $"player={(local == null ? "null" : local.Control == null ? "no-control" : local.Control.PlayerId.ToString())} " +
+                           $"buttons={_buttons.Count} ui={_buttons.Count > 0 && _buttons.TrueForAll(b => b != null && b.HasUI)}";
+            if (state != _lastDiagnostic)
             {
-                // 玩家表在死亡/换局后会被清理，用原版本地玩家兜底（GetPlayer 会按需补建存活玩家）
-                var pc = PlayerControl.LocalPlayer;
-                if (pc == null) return;
-                local = Player.Get(pc.PlayerId);
-                if (local == null || local.Control == null) return;
+                _lastDiagnostic = state;
+                LightLogger.Log($"[FreePlayControls] 诊断 {state}");
             }
+
+            if (localControl == null || local == null || local.Control != localControl)
+                return;
 
             if (_owner != local || _buttons.Exists(b => b == null || b.IsDeadObject))
             {
@@ -52,27 +54,24 @@ internal static class FreePlayControls
                 _owner = local;
             }
 
-            if (_buttons.Count == 0) Create(local);
-
-            if (_buttons.Count > 0 && !_logged)
+            if (_buttons.Count == 0 && Time.frameCount >= _retryFrame)
             {
-                _logged = true;
-                var first = _buttons[0];
-                LightLogger.Log($"[FreePlayControls] 诊断 local={local.Control.PlayerId} isLocal={local.IsLocal} " +
-                                $"allow={GameModeManager.AllowRoleChanges} buttons={_buttons.Count} " +
-                                $"hasUI={first != null && first.HasUI}");
+                _retryFrame = Time.frameCount + 30;
+                Create(local);
             }
         }
         catch (Exception ex)
         {
-            _failed = true;
-            LightLogger.LogError("[FreePlayControls]", ex);
+            _lastDiagnostic = "exception";
+            LightLogger.LogWarning($"[FreePlayControls] 初始化暂未完成，将重试：{ex.Message}");
         }
     }
 
     private static void Create(Player local)
     {
-        var operate = ResourceHelper.LoadSpriteFromResource("Light.Resources.Roles.FreePlayOperate.png", 115f);
+        try
+        {
+            var operate = ResourceHelper.LoadSpriteFromResource("Light.Resources.Roles.FreePlayOperate.png", 115f);
         var revive = ResourceHelper.LoadSpriteFromResource("Light.Resources.Roles.FreePlayRevive.png", 115f);
         var suicide = ResourceHelper.LoadSpriteFromResource("Light.Resources.Roles.FreePlaySuicide.png", 115f);
         var plainFont = Light.UI.Window.MenuTextTemplate2.Font;
@@ -138,6 +137,15 @@ internal static class FreePlayControls
             Icon = revive,
             CanShow = () => InGame() && local.IsDead,
         }, () => RpcDefinitions.FreePlayRevive(local.Control.PlayerId)));
+
+            if (_buttons.Count != 5 || _buttons.Exists(b => b == null))
+                throw new InvalidOperationException("自由模式按钮实例创建不完整");
+        }
+        catch (Exception ex)
+        {
+            Clear();
+            LightLogger.LogWarning($"[FreePlayControls] 按钮创建暂未完成，将重试：{ex.Message}");
+        }
     }
 
     private static bool InGame()

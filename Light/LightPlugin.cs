@@ -132,7 +132,8 @@ public partial class LightPlugin : BasePlugin
             Step("after ExtractLanguageFiles");
             Language.Load(); // 加载语言文件
             Step("after Language.Load");
-            LidRpcRegistry.ScanAndPatch(Harmony); // RPC注册
+            LidRpcRegistry.ScanAndPatch(Harmony);
+            LidRpcRegistry.ScanAndPatch(Harmony, typeof(LightPlugin).Assembly);
             Step("after LidRpcRegistry");
             ColorData = MainColor.LoadChatColor(); // 存颜色
             Step("after MainColor");

@@ -6,6 +6,10 @@
     <Compile Include="../../Light/Patches/AutoLoadPresetPatch.cs" Link="Production/AutoLoadPresetPatch.cs" />
     <Compile Include="../../Light/Handshake/HandshakeLobbyGatePatch.cs" Link="Production/HandshakeLobbyGatePatch.cs" />
     <Compile Include="../../Light/Handshake/HandshakeModeOption.cs" Link="Production/HandshakeModeOption.cs" />
+    <Compile Include="../../Light/Patches/FreePlayDummyPatch.cs" Link="Production/FreePlayDummyPatch.cs" />
+    <Compile Include="../../LightAPI/Core/ILifespan.cs" Link="Production/ILifespan.cs" />
+    <Compile Include="../../LightAPI/Game/IGame.cs" Link="Production/IGame.cs" />
+    <Compile Include="../../LightAPI/Game/GameManager.cs" Link="Production/GameManager.cs" />
     <Compile Include="../../LightAPI/Game/GameModes.cs" Link="Production/GameModes.cs" />
     <Compile Include="../../LightAPI/Configuration/ConfigItem.cs" Link="Production/ConfigItem.cs" />
     <Compile Include="../../LightAPI/Configuration/PresetStore.cs" Link="Production/PresetStore.cs" />

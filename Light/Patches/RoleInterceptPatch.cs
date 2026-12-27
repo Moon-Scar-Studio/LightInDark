@@ -31,7 +31,7 @@ namespace Light.Patches
                 // 保持原版结束检查开启（ShouldCheckForGameEnd = true 由原版 StartGame 设置）。
                 // 若强制置 false，原版 CheckEndCriteria 永不触发 RpcEndGame -> 游戏无法正常结束。
                 // 自定义胜负在 RpcEndGame / AmongUsClient.OnGameEnd 层拦截处理。
-                // 玩家数据已在 SelectRoles 阶段初始化（此时玩家已生成、角色已分配）。
+                LightInDark.Game.GameManager.Instance.Initialize();
                 EventTriggers.OnIntroEnd();
                 // Result reset is synchronized before assignment by SyncGameMode.
                 // Do not erase an end result if this client's intro finishes after the host.
@@ -289,10 +289,9 @@ namespace Light.Patches
         {
             try
             {
+                if (AmongUsClient.Instance == null || !AmongUsClient.Instance.AmHost) return;
                 LightInDark.Game.LightPlayerDataManager.Initialize();
                 LightInDark.Game.GameManager.Instance.Initialize();
-
-                if (AmongUsClient.Instance == null || !AmongUsClient.Instance.AmHost) return;
 
                 // ⚠️ 只处理**普通模式**（2026-10-06 审查）：`SelectRoles` 在隐藏者模式（HnS）等
                 //   其它模式同样会跑，我们的后置原来**无条件**分配自定义职业 →
@@ -320,6 +319,7 @@ namespace Light.Patches
                 //       这里放在前面，让后续所有逻辑看到的都是干净的 Crewmate/Impostor ✓
                 DowngradeVanillaSpecialRoles();
 
+                Light.Config.GameModeConfigRegistrar.SelectForRound();
                 EventTriggers.OnRoleSelectionBegin(PlayerControl.AllPlayerControls?.Count ?? 0);
 
                 var impostors = new List<byte>();
@@ -331,8 +331,13 @@ namespace Light.Patches
                     // §4.6.1：别用 `pc?.Data?.Role` 判 Unity 对象（假 null 挡不住）
                     if (pc.Data == null || pc.Data.Role == null) continue;
 
-                    // PR 带来的过滤：排除假人（否则假人会白占职业名额）
-                    if (pc.isDummy) continue;
+                    // 假人只进入自由模式的船员名单，不参与内鬼抽选。
+                    if (pc.isDummy)
+                    {
+                        if (LightInDark.Game.GameModeManager.AllowRoleChanges)
+                            others.Add(pc.PlayerId);
+                        continue;
+                    }
 
                     // 与原版取材保持一致：排除**已断线**的玩家（原版 RoleManager 里就滤了 Disconnected），
                     // 否则断线残留条目会白占职业名额（AGENTS 审查 #14）
@@ -350,7 +355,6 @@ namespace Light.Patches
                     return;
                 }
 
-                Light.Config.GameModeConfigRegistrar.SelectForRound();
                 var allocator = LightInDark.Game.GameModeManager.Current?.CreateAllocator();
                 if (allocator == null) throw new InvalidOperationException("当前模式没有职业分配器");
                 allocator.Assign(impostors, others);

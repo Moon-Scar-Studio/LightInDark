@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using Hazel;
+using InnerNet;
 using LightInDark.Core;
 using UnityEngine;
 
@@ -13,6 +14,7 @@ namespace LightInDark.RPCs
     public class LidRPCAttribute : Attribute
     {
         public bool OnlyHost { get; set; } = false;
+        public bool AllowInLobby { get; set; }
         public bool Reliable { get; set; } = true;
         /// <summary>是否在发送端本地执行（默认 true）</summary>
         public bool LocalExecute { get; set; } = true;
@@ -22,11 +24,11 @@ namespace LightInDark.RPCs
     /// RPC 自动注册器。
     /// 扫描 [LidRPC] 方法，
     /// Harmony Prefix 拦截调用，序列化参数发送，
-    /// 同时在本地执行（Before 模式）。
+    /// 发送成功后按配置在本地执行一次。
     /// </summary>
     public static class LidRpcRegistry
     {
-        private static bool _initialized;
+        private static readonly HashSet<Assembly> ScannedAssemblies = new();
 
         private class RpcEntry
         {
@@ -35,6 +37,7 @@ namespace LightInDark.RPCs
             public MethodInfo Method;
             public ParameterInfo[] Parameters;
             public bool OnlyHost;
+            public bool AllowInLobby;
             public bool Reliable;
             public bool LocalExecute;
         }
@@ -119,25 +122,29 @@ namespace LightInDark.RPCs
             return string.Join(", ", parts);
         }
 
-        public static void ScanAndPatch(Harmony harmony)
+        public static void ScanAndPatch(Harmony harmony) => ScanAndPatch(harmony, typeof(LidRpcRegistry).Assembly);
+
+        public static void ScanAndPatch(Harmony harmony, Assembly assembly)
         {
             try
             {
-                if (_initialized) return;
-                _initialized = true;
-
-                var assembly = Assembly.GetExecutingAssembly();
-
+                if (ScannedAssemblies.Contains(assembly)) return;
                 foreach (var type in assembly.GetTypes())
                 {
                     foreach (var method in type.GetMethods(
-                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
                     {
                         var attr = method.GetCustomAttribute<LidRPCAttribute>();
                         if (attr == null) continue;
 
                         var hashStr = $"{type.FullName}.{method.Name}";
                         var hash = hashStr.ComputeConstantHash();
+                        if (_entries.TryGetValue(hash, out var registered))
+                        {
+                            if (registered.Method != method)
+                                LightLogger.LogWarning($"[LidRPC] 重复标识：{hashStr} 与 {registered.HashStr}");
+                            continue;
+                        }
 
                         var entry = new RpcEntry
                         {
@@ -146,33 +153,28 @@ namespace LightInDark.RPCs
                             Method = method,
                             Parameters = method.GetParameters(),
                             OnlyHost = attr.OnlyHost,
+                            AllowInLobby = attr.AllowInLobby,
                             Reliable = attr.Reliable,
                             LocalExecute = attr.LocalExecute,
                         };
-                        _entries[hash] = entry;
-
-                        // 注册接收处理器（接收端执行）
-                        var localEntry = entry;
-                        CustomRPC.Register(hashStr, reader =>
-                        {
-                            if (localEntry.OnlyHost && !SenderIsHost())
-                            {
-                                LightLogger.LogWarning($"[LidRPC] 拒绝非房主消息: {localEntry.HashStr}");
-                                return;
-                            }
-                            var args = DeserializeArgs(reader, localEntry.Parameters);
-                            InvokeLocally(localEntry.Method, args);
-                        });
-
-                        // Harmony Prefix：拦截调用，发送 RPC
                         var prefix = new HarmonyMethod(typeof(LidRpcRegistry), nameof(RpcPrefix));
                         harmony.Patch(method, prefix: prefix);
+                        _entries.Add(hash, entry);
+
+                        CustomRPC.Register(hashStr, reader =>
+                        {
+                            if (!CanDispatch(entry, CustomRPC.Sender)) return;
+                            var args = DeserializeArgs(reader, entry.Parameters);
+                            InvokeLocally(entry.Method, args);
+                        });
 
                         LightLogger.Log($"[LidRPC] 注册: {hashStr} (hash={hash}, {entry.Parameters.Length} params, local={entry.LocalExecute})");
                     }
                 }
 
-                LightLogger.Log($"[LidRPC] 扫描完成，共 {_entries.Count} 个 RPC");
+                ScannedAssemblies.Add(assembly);
+                LightLogger.Log($"[LidRPC] 已扫描 {assembly.GetName().Name}，共 {_entries.Count} 个 RPC");
+                if (assembly != typeof(LidRpcRegistry).Assembly) return;
 
                 // Buff 的定向同步 RPC（不走 LidRPC 的"全广播"，见 BuffSync 的注释）
                 // 每个客户端都会跑到这里（Light\LightPlugin.cs:90 / LightAPI\LIDPlugin.cs:44）
@@ -187,21 +189,23 @@ namespace LightInDark.RPCs
             }
         }
 
-        // 防止无限递归的标志
-        // Bypass only the method being delivered. Nested RPCs still need to be broadcast.
-        private static readonly HashSet<MethodBase> _localExecutingMethods = new();
+        // 只放行本次反射调用，处理器发起的新 RPC 仍需正常发送。
+        [ThreadStatic] private static MethodBase _delivering;
         private static void InvokeLocally(MethodInfo method, object[] args)
         {
-            bool added = _localExecutingMethods.Add(method);
+            var previous = _delivering;
+            _delivering = method;
             try { method.Invoke(null, args); }
-            finally { if (added) _localExecutingMethods.Remove(method); }
+            finally { _delivering = previous; }
         }
-        private static bool SenderIsHost()
+
+        private static bool CanDispatch(RpcEntry entry, PlayerControl sender)
         {
             var client = AmongUsClient.Instance;
-            if (client == null || CustomRPC.CurrentSender == byte.MaxValue) return false;
-            var host = client.GetClient(client.HostId);
-            return host != null && host.Character != null && host.Character.PlayerId == CustomRPC.CurrentSender;
+            if (client == null || sender == null) return false;
+            if (client.GameState != InnerNetClient.GameStates.Started &&
+                !(entry.AllowInLobby && client.GameState == InnerNetClient.GameStates.Joined)) return false;
+            return !entry.OnlyHost || (sender == PlayerControl.LocalPlayer ? client.AmHost : sender.OwnerId == client.HostId);
         }
 
         /// <summary>
@@ -212,75 +216,37 @@ namespace LightInDark.RPCs
         {
             try
             {
-                // 本地执行中：放行，执行方法体
-                if (_localExecutingMethods.Contains(__originalMethod))
-                    return true;
-
-                var hashStr = $"{__originalMethod.DeclaringType?.FullName}.{__originalMethod.Name}";
-                var hash = hashStr.ComputeConstantHash();
-
-                if (!_entries.TryGetValue(hash, out var entry))
-                    return true;
-
-                // 房主检查
-                if (entry.OnlyHost && !AmongUsClient.Instance.AmHost)
-                    return false;
-
-                // 序列化参数用于网络发送
-                var payloadWriter = MessageWriter.Get(SendOption.Reliable);
-                SerializeArgs(payloadWriter, __args, entry.Parameters);
-                var payloadBytes = payloadWriter.ToByteArray(false);
-
-                // 发送到网络
-                CustomRPC.SendOnly(entry.HashStr, writer =>
+                if (_delivering == __originalMethod)
                 {
-                    writer.Write(payloadBytes, 0, payloadBytes.Length);
-                }, entry.Reliable);
-
-                // 本地执行
-                if (entry.LocalExecute)
-                {
-                    try
-                    {
-                        InvokeLocally(entry.Method, __args);
-                    }
-                    catch (Exception ex)
-                    {
-                        LightLogger.LogWarning($"[LidRPC] 本地执行失败: {hashStr}: {ex.Message}");
-                    }
+                    _delivering = null;
+                    return true;
                 }
 
-                // 跳过原方法体（发送端不重复执行）
-                return false;
+                var name = $"{__originalMethod.DeclaringType?.FullName}.{__originalMethod.Name}";
+                if (!_entries.TryGetValue(name.ComputeConstantHash(), out var entry)) return false;
+                if (!CanDispatch(entry, PlayerControl.LocalPlayer)) return false;
+
+                bool sent = CustomRPC.TrySend(entry.HashStr,
+                    writer => SerializeArgs(writer, __args, entry.Parameters), entry.Reliable);
+                if (sent && entry.LocalExecute)
+                    CustomRPC.Dispatch(PlayerControl.LocalPlayer, () => InvokeLocally(entry.Method, __args));
             }
             catch (Exception ex)
             {
-                LightLogger.LogError("LidRpcRegistry.RpcPrefix", ex);
-                return true;
+                LightLogger.LogError($"[LidRPC] {__originalMethod.Name} 执行失败", ex);
             }
+            return false;
         }
 
         // ---- 序列化 ----
 
         private static void SerializeArgs(MessageWriter writer, object[] args, ParameterInfo[] parameters)
         {
-            try
+            for (int i = 0; i < parameters.Length; i++)
             {
-                for (int i = 0; i < parameters.Length; i++)
-                {
-                    SerializeArg(writer, args[i], parameters[i].ParameterType);
-                }
-            }
-            catch (Exception ex)
-            {
-                LightLogger.LogError("LidRpcRegistry.SerializeArgs", ex);
-            }
-        }
-
-        private static void SerializeArg(MessageWriter writer, object value, Type type)
-        {
-            try
-            {
+                var type = parameters[i].ParameterType;
+                var value = args[i];
+                if (value is Array array) CheckLength(array.Length);
                 if (type.IsEnum) writer.Write(Convert.ToInt32(value));
                 else if (type == typeof(byte)) writer.Write((byte)value);
                 else if (type == typeof(int)) writer.Write((int)value);
@@ -295,53 +261,36 @@ namespace LightInDark.RPCs
                 else if (type == typeof(string[])) _WriteStringArray(writer, (string[]?)value);
                 else throw new NotSupportedException($"[LidRPC] 不支持的类型: {type.Name}");
             }
-            catch (Exception ex)
-            {
-                LightLogger.LogError("LidRpcRegistry.SerializeArg", ex);
-            }
         }
 
         private static object?[] DeserializeArgs(MessageReader reader, ParameterInfo[] parameters)
         {
-            try
-            {
-                var args = new object?[parameters.Length];
-                for (int i = 0; i < parameters.Length; i++)
-                {
-                    args[i] = DeserializeArg(reader, parameters[i].ParameterType);
-                }
-                return args;
-            }
-            catch (Exception ex)
-            {
-                LightLogger.LogError("LidRpcRegistry.DeserializeArgs", ex);
-                return default;
-            }
+            var args = new object?[parameters.Length];
+            for (int i = 0; i < parameters.Length; i++)
+                args[i] = DeserializeArg(reader, parameters[i].ParameterType);
+            return args;
         }
 
         private static object? DeserializeArg(MessageReader reader, Type type)
         {
-            try
-            {
-                if (type.IsEnum) return System.Enum.ToObject(type, reader.ReadInt32());
-                if (type == typeof(byte)) return reader.ReadByte();
-                if (type == typeof(int)) return reader.ReadInt32();
-                if (type == typeof(float)) return reader.ReadSingle();
-                if (type == typeof(bool)) return reader.ReadBoolean();
-                if (type == typeof(string)) return reader.ReadString();
-                if (type == typeof(PlayerControl)) return reader.ReadPlayer();
-                if (type == typeof(Vector2)) return reader.ReadVector2();
-                if (type == typeof(Vector3)) return reader.ReadVector3();
-                if (type == typeof(byte[])) return _ReadByteArray(reader);
-                if (type == typeof(int[])) return _ReadIntArray(reader);
-                if (type == typeof(string[])) return _ReadStringArray(reader);
-                throw new NotSupportedException($"[LidRPC] 不支持的类型: {type.Name}");
-            }
-            catch (Exception ex)
-            {
-                LightLogger.LogError("LidRpcRegistry.DeserializeArg", ex);
-                return default;
-            }
+            if (type.IsEnum) return Enum.ToObject(type, reader.ReadInt32());
+            if (type == typeof(byte)) return reader.ReadByte();
+            if (type == typeof(int)) return reader.ReadInt32();
+            if (type == typeof(float)) return reader.ReadSingle();
+            if (type == typeof(bool)) return reader.ReadBoolean();
+            if (type == typeof(string)) return reader.ReadString();
+            if (type == typeof(PlayerControl)) return reader.ReadPlayer();
+            if (type == typeof(Vector2)) return reader.ReadVector2();
+            if (type == typeof(Vector3)) return reader.ReadVector3();
+            if (type == typeof(byte[])) return _ReadByteArray(reader);
+            if (type == typeof(int[])) return _ReadIntArray(reader);
+            if (type == typeof(string[])) return _ReadStringArray(reader);
+            throw new NotSupportedException($"[LidRPC] 不支持的类型: {type.Name}");
+        }
+
+        private static void CheckLength(int length)
+        {
+            if (length is < 0 or > 1024) throw new FormatException($"RPC 数组长度无效：{length}");
         }
 
         // ---- 数组序列化辅助 ----
@@ -370,7 +319,7 @@ namespace LightInDark.RPCs
         private static byte[] _ReadByteArray(MessageReader reader)
         {
             int len = reader.ReadInt32();
-            if (len <= 0 || len > 1024) return Array.Empty<byte>();
+            CheckLength(len);
             var arr = new byte[len];
             for (int i = 0; i < len; i++) arr[i] = reader.ReadByte();
             return arr;
@@ -379,7 +328,7 @@ namespace LightInDark.RPCs
         private static int[] _ReadIntArray(MessageReader reader)
         {
             int len = reader.ReadInt32();
-            if (len <= 0 || len > 1024) return Array.Empty<int>();
+            CheckLength(len);
             var arr = new int[len];
             for (int i = 0; i < len; i++) arr[i] = reader.ReadInt32();
             return arr;
@@ -388,7 +337,7 @@ namespace LightInDark.RPCs
         private static string[] _ReadStringArray(MessageReader reader)
         {
             int len = reader.ReadInt32();
-            if (len <= 0 || len > 1024) return Array.Empty<string>();
+            CheckLength(len);
             var arr = new string[len];
             for (int i = 0; i < len; i++) arr[i] = reader.ReadString();
             return arr;

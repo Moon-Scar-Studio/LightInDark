@@ -28,7 +28,7 @@ namespace LightInDark.RPCs;
 //                LightLogger.Log($"收到：第 {arg.round} 局结束，原因 {arg.reason}（来自 {sender}）✓");
 //            });
 //
-//      // ② 任意地方发（会发到所有客户端，并在本地立即执行一次 ✓）
+//      // 仅发送给其他客户端。
 //      RpcRoundEnd.Invoke((3, "tasks"));
 //  </code>
 //
@@ -177,7 +177,7 @@ public class RemoteProcess<T>
     private readonly Action<T, PlayerControl?> _onReceive;
 
     /// <param name="name">RPC 名（建议带自己的前缀，如 "MyAddon.DoSomething" ✓）</param>
-    /// <param name="onReceive">收到时执行（第 2 个参数 = 发送者；本地立即执行时传 LocalPlayer ✓）</param>
+    /// <param name="onReceive">收到时执行，第二个参数为承载消息的玩家。</param>
     public RemoteProcess(string name, Action<T, PlayerControl?> onReceive)
     {
         Name = name ?? throw new ArgumentNullException(nameof(name));
@@ -188,7 +188,7 @@ public class RemoteProcess<T>
             try
             {
                 var arg = RpcSerializer.Read<T>(reader);
-                _onReceive(arg, ResolveSender(CustomRPC.CurrentSender));
+                _onReceive(arg, CustomRPC.Sender);
             }
             catch (Exception ex)
             {
@@ -217,16 +217,6 @@ public class RemoteProcess<T>
         catch (Exception ex) { LightLogger.LogError($"[RemoteProcess:{Name}] 定向发送失败", ex); }
     }
 
-    private static PlayerControl? ResolveSender(byte playerId)
-    {
-        try
-        {
-            foreach (var pc in PlayerControl.AllPlayerControls)
-                if (pc != null && pc.PlayerId == playerId) return pc;
-        }
-        catch { }
-        return null;
-    }
 }
 
 /// <summary>不带参数的 `RemoteProcess` ✓</summary>
@@ -242,7 +232,7 @@ public class RemoteProcess
 
         CustomRPC.Register(name, reader =>
         {
-            try { _onReceive(PlayerControl.LocalPlayer); }
+            try { _onReceive(CustomRPC.Sender); }
             catch (Exception ex) { LightLogger.LogError($"[RemoteProcess:{name}] 接收失败", ex); }
         });
     }
@@ -280,7 +270,7 @@ public class DivisibleRemoteProcess<T, TDivided>
                 {
                     var arg = RpcSerializer.Read<T>(reader);
                     var divided = RpcSerializer.Read<TDivided>(reader);
-                    _onReceive(arg, divided, PlayerControl.LocalPlayer);
+                    _onReceive(arg, divided, CustomRPC.Sender);
                 }
             }
             catch (Exception ex) { LightLogger.LogError($"[DivisibleRemoteProcess:{name}] 接收失败", ex); }

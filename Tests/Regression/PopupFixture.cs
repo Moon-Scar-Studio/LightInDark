@@ -18,7 +18,9 @@ partial class PopupFixture
     private static void ApplyConfig(){}
     private static void RefreshPartSprites(){}
     private static void ApplyRenderSettings(Transform anchor)=>_root.layer=anchor.gameObject.layer;
-    private static void ApplyWrapWidth(){}
+    private static void ApplyTextStyle(TextMeshPro text, float size) { }
+    private static float ResolveWrapWidth() => Style.MaxWidth;
+    private static void ApplyWrapWidth(float width) { }
     private static void FitBox(){}
     private static void LogDiagnostics(Transform anchor){}
     private static Sprite GetWhiteSprite()=>new();
@@ -28,7 +30,7 @@ partial class PopupFixture
     {
         var go=new GameObject(name); go.transform.SetParent(_root.transform,false); return go.AddComponent<SpriteRenderer>();
     }
-    private static TextMeshPro CreateText(Transform parent,Transform anchor)
+    private static TextMeshPro CreateText(Transform parent,Transform anchor,float? fontSize)
     {
         var go=new GameObject("Text"); go.transform.SetParent(parent,false); return go.AddComponent<TextMeshPro>();
     }

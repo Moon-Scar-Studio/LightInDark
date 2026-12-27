@@ -1,5 +1,6 @@
-using BepInEx.Unity.IL2CPP.Utils.Collections;
+using AmongUs.GameOptions;
 using HarmonyLib;
+using InnerNet;
 using Light.Config;
 using Light.Utilities;
 using LightInDark.Configuration;
@@ -7,23 +8,28 @@ using LightInDark.Game;
 
 namespace Light.Patches;
 
-[HarmonyPatch(typeof(GameStartManager), nameof(GameStartManager.BeginGame))]
+[HarmonyPatch(typeof(GameStartManager), nameof(GameStartManager.FinallyBegin))]
 public static class FreePlayDummyPatch
 {
     public static void Prefix()
     {
         var client = AmongUsClient.Instance;
-        if (client == null || !client.AmHost) return;
-        if (!GameModeConfigRegistrar.SelectedMode.AllowRoleChanges) return;
+        if (client == null || !client.AmHost || client.GameState != InnerNetClient.GameStates.Joined) return;
+        if (GameModeConfigRegistrar.SelectedMode?.Id != GameModeRegistry.FreePlay) return;
+        var options = GameOptionsManager.Instance;
+        if (options == null || !options.HasOptions || options.CurrentGameOptions.GameMode != GameModes.Normal) return;
 
-        int count = ConfigRegistry.GetInt(GameModeConfigRegistrar.DummyKey);
-        if (count <= 0) return;
-        if (PlayerControl.AllPlayerControls.Count != 1) return;
-
-        // ⚠️⚠️ 2026-10-10 用户报「怎么调（甚至调成 0）都是 1 个假人」——
-        //   根因是这里原来用 `StartCoroutine(CoSpawn(...))` ✗：
-        //   `BeginGame` 不会等协程 ✓ → 游戏立刻开始 ✗ → 只有第一个假人赶在世界生成前出现 ✓
-        //   → 改成**同步**一口气全部生成 ✓（见 DummySpawner.SpawnNow 的说明 ✓）
-        DummySpawner.SpawnNow(count);
+        // 倒计时结束后再确认没有房客，包括已连接但尚未生成角色的连接。
+        int target = ConfigRegistry.GetInt(GameModeConfigRegistrar.DummyKey);
+        var local = PlayerControl.LocalPlayer;
+        if (target <= 0 || local == null || client.allClients.Count != 1) return;
+        int current = 0;
+        foreach (var pc in PlayerControl.AllPlayerControls)
+        {
+            if (pc == null || pc == local) continue;
+            if (!pc.isDummy) return;
+            current++;
+        }
+        if (current < target) DummySpawner.SpawnNow(target - current);
     }
 }

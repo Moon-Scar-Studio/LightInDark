@@ -82,6 +82,7 @@ HudManager Hud()
 MeetingHud Meeting(params RuntimeRoleTemplate[] targets)
 {
     var meeting = new GameObject("Meeting").AddComponent<MeetingHud>();
+    meeting.SkipVoteButton = Child(meeting.gameObject, "SkipVoteButton").AddComponent<PlayerVoteArea>();
     meeting.playerStates = targets.Select(r =>
     {
         var area = Child(meeting.gameObject, "area"+r.MyPlayer.Control.PlayerId).AddComponent<PlayerVoteArea>();
@@ -177,7 +178,9 @@ Frame(); effect.TryClick();
 Check(ReferenceEquals(effect.CurrentTimer,effect.EffectTimer), "effect timer takes visual priority over cooldown");
 Frame(1f);
 Check(!effect.IsInEffect && ends == 1 && ReferenceEquals(effect.CurrentTimer,effect.CooldownTimer)
-    && Math.Abs(effect.CooldownRemaining - 4) < 0.001f, "finite effect expires and reveals independently advancing cooldown");
+    && Math.Abs(effect.CooldownRemaining - 5) < 0.001f, "效果结束时才开始完整冷却");
+Frame(1f);
+Check(Math.Abs(effect.CooldownRemaining - 4) < 0.001f, "效果结束后冷却正常推进");
 Check(HudManager.Instance.gameObject.GetComponentsInChildren<TMPro.TextMeshPro>(true).Any(t => t.gameObject.name == "AbilityKeyHint" && t.text == "F"), "configured hotkey appears on ability button");
 
 Reset(); me = Player(0, local: true); var target = Player(1); Hud();
@@ -193,7 +196,8 @@ Frame(); Check(RoleButtonManager.Count == 4, "meeting controls survive task-phas
 meeting = Meeting(me, target); RoleButtonManager.OnMeetingStart(meeting); Frame();
 me.MyPlayer.Control.CanMove = false;
 Check(targetButton.HasUI && right.HasUI && left.HasUI, "meeting start builds target and corner controls");
-Check(left.Position.x < 0 && right.Position.x > 0 && right2.Position.x < right.Position.x, "left/right slots arrange without overlap");
+float skipX = meeting.SkipVoteButton.transform.position.x;
+Check(left.Position.x > skipX && right.Position.x < skipX && right2.Position.x < right.Position.x, "会议按钮在跳过投票两侧按槽位分开");
 Check(right.TryClick(), "meeting default usability permits clicks while CanMove is false");
 var pva = meeting.playerStates[1];
 var pb = pva.transform.Children.First(t => t.gameObject.name.StartsWith("MeetingTarget_")).GetComponent<PassiveButton>();

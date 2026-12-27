@@ -312,35 +312,21 @@ namespace LightInDark.Game
         }
 
         /// <summary>
-        /// 切换角色（本地立即切换，并发送RPC同步）
+        /// 房主发起换职，所有客户端通过同一条消息应用职业。
         /// </summary>
         public void SetRole(RoleTemplate newRole, int[] arguments = null)
         {
             try
             {
-                if (newRole == null) return;
+                if (newRole == null || AmongUsClient.Instance == null || !AmongUsClient.Instance.AmHost) return;
                 arguments ??= newRole.DefaultArguments;
 
                 var ev = new PlayerTryToChangeRoleEvent(Control, Role, newRole);
                 EventSystem.RunEvent(ev);
                 if (ev.IsCanceled) return;
 
-                Role?.Inactivate();
-
-                // ★ 先赋值、再激活（审查 #12）：否则 OnActivated 里读到的 MyPlayer.Role 还是旧职业
-                var runtime = newRole.CreateRuntimeFor(this);
-                Role = runtime;
-                if (!newRole.IsGhostRole) VictoryRole = newRole;
-                runtime?.Activate();
-
-                EventTriggers.OnRoleAssigned(Control, newRole, arguments);
-
-                // ★ 审查 A3：**按 CodeName 下发**（不再用 `newRole.Id`）——
-                //   Id 是按注册顺序发的号，两端顺序/数量有差别就会整体错位 → 静默发错职业 ✗
-                //   CodeName 是职业自己声明的稳定字符串 ✓ 协议层从此不会再发错职业 ✓
+                // 发送端也走 RPC 的本地落地路径，避免同一职业激活两次。
                 RpcDefinitions.SetRoleByCode(Control.PlayerId, newRole.CodeName, arguments);
-
-                Core.LightLogger.Log($"[Player] {Name} → {newRole.Name}");
             }
             catch (Exception ex)
             {
@@ -365,6 +351,7 @@ namespace LightInDark.Game
                 if (!newRole.IsGhostRole) VictoryRole = newRole;
                 runtime?.Activate();
 
+                EventTriggers.OnRoleAssigned(Control, newRole, arguments);
                 Core.LightLogger.Log($"[Player] {Name} (本地) → {newRole.Name}");
             }
             catch (Exception ex)

@@ -157,6 +157,7 @@ namespace LightInDark.Events
         public static void OnPlayerExile(PlayerControl exiled, PlayerState state = PlayerState.Exile) => EventSystem.RunEvent(new PlayerExileEvent { Exiled = exiled, State = state });
         public static void OnExileScenePreStart(System.Collections.Generic.IReadOnlyList<PlayerControl> exiled) => EventSystem.RunEvent(new ExileScenePreStartEvent { Exiled = exiled });
         public static void OnExileSceneStart(System.Collections.Generic.IReadOnlyList<PlayerControl> exiled) => EventSystem.RunEvent(new ExileSceneStartEvent { Exiled = exiled });
+        public static void OnExileSceneEnd(byte? exiledPlayerId, bool isTie) => EventSystem.RunEvent(new ExileSceneEndEvent { ExiledPlayerId = exiledPlayerId, IsTie = isTie });
         public static FixExileTextEvent OnFixExileText(System.Collections.Generic.IReadOnlyList<PlayerControl> exiled) { var ev = new FixExileTextEvent { Exiled = exiled }; EventSystem.RunEvent(ev); return ev; }
 
         // ── 门 / 地图 / 管道 ──

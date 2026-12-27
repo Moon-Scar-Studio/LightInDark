@@ -53,6 +53,8 @@ public static class DummySpawner
         pc.isDummy = true;
 
         var info = GameData.Instance.AddDummy(pc);
+        if (!PlayerControl.AllPlayerControls.Contains(pc))
+            PlayerControl.AllPlayerControls.Add(pc);
         pc.transform.position = PlayerControl.LocalPlayer.transform.position;
         pc.GetComponent<DummyBehaviour>().enabled = true;
 

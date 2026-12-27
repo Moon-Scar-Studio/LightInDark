@@ -39,7 +39,6 @@ void Frame(GameStartManager gsm)
 void Begin(GameStartManager gsm)
 {
     Time.frameCount++;
-    AutoLoadPresetPatch.Prefix();
     bool allowed = HandshakeLobbyGatePatch.BeginGamePrefix(gsm);
     allowed &= GameModeLobbyPatch.BeginGamePrefix(gsm);
     if (allowed) gsm.BeginGame();
@@ -77,12 +76,15 @@ try
     Check(item.GetInt() == 1 && gsm.MinPlayers == 0 && !gsm.Warning && gsm.startState == GameStartManager.StartingStates.Countdown,
         "immediate click keeps live freeplay selection and enters native countdown without warning");
     Check(gsm.NativeBegins == 1 && gsm.NativeFinals == 0, "start still uses the native BeginGame entry point");
+    Check(GameModeManager.CurrentId == GameModeRegistry.FreePlay && !GameModeManager.IsRoundActive && EndGameManager.Starts == 0,
+        "倒计时预同步模式，不提前启动胜负判定");
     Begin(gsm);
     Check(gsm.countDownTimer == 5, "repeated click does not restart an active countdown");
     for (int i = 0; i < 5; i++) Frame(gsm);
     Check(gsm.NativeFinals == 1 && AmongUsClient.Instance.GameState == InnerNet.InnerNetClient.GameStates.Started,
         "countdown reaches native FinallyBegin exactly once");
     GameModeConfigRegistrar.SelectForRound();
+    Check(EndGameManager.Starts == 1, "选角阶段同步模式才启动胜负判定");
     Check(GameModeManager.CurrentId == GameModeRegistry.FreePlay && !GameModeManager.AllowAutomaticEnd && GameModeManager.AllowRoleChanges,
         "starting preserves the freeplay allocator and runtime policy");
 
@@ -105,9 +107,11 @@ try
         "client cannot invoke the host countdown skip");
 
     gsm = Reset(); item.Increase(); PresetStore.FlushNow(); item.SetValueSilently(0);
+    AutoLoadPresetPatch.Prefix();
+    Check(item.GetInt() == 0, "进房时读取预设不覆盖当前模式");
+    item.Increase();
     Begin(gsm);
-    Check(item.GetInt() == 1 && gsm.startState == GameStartManager.StartingStates.Countdown,
-        "persisted freeplay loads before final start eligibility, even without a HUD update");
+    Check(gsm.startState == GameStartManager.StartingStates.Countdown, "开局直接使用当前选择的自由模式");
     gsm = Reset(); item.Increase(); Frame(gsm); item.Decrease(); Frame(gsm);
     Check(gsm.MinPlayers == standardMinimum && gsm.StartButton.Enabled == (standardMinimum <= 1),
         "switching back without changing player count restores standard eligibility");
@@ -161,6 +165,59 @@ try
     finally { writing.SetValue(null, 0); }
     PresetStore.FlushNow();
     Check(!PresetStore.HasPendingChanges, "completed synchronous flush clears pending state");
+
+    gsm = Reset();
+    var host = new PlayerControl { PlayerId = 0 };
+    var guest = new PlayerControl { PlayerId = 1 };
+    PlayerControl.LocalPlayer = host;
+    PlayerControl.AllPlayerControls.Add(host);
+    var dummyCount = ConfigRegistry.Get(GameModeConfigRegistrar.DummyKey);
+    dummyCount.SetValueSilently(5);
+    FreePlayDummyPatch.Prefix();
+    Check(PlayerControl.AllPlayerControls.Count == 1, "标准模式不自动生成假人");
+    item.SetValueSilently(1);
+    dummyCount.SetValueSilently(0);
+    FreePlayDummyPatch.Prefix();
+    Check(PlayerControl.AllPlayerControls.Count == 1, "单人设置零假人时不生成");
+    dummyCount.SetValueSilently(5);
+    Begin(gsm);
+    AmongUsClient.Instance.allClients.Add(2);
+    FreePlayDummyPatch.Prefix();
+    Check(PlayerControl.AllPlayerControls.Count == 1, "倒计时中新连接未生成角色也不会生成假人");
+    PlayerControl.AllPlayerControls.Add(guest);
+    FreePlayDummyPatch.Prefix();
+    Check(PlayerControl.AllPlayerControls.Count == 2, "双开自由模式不自动生成假人");
+    var manager = GameManager.Instance;
+    PlayerControl.LocalPlayer = null;
+    var assigned = manager.GetPlayer(guest.PlayerId);
+    assigned.Role = "crewmate";
+    Check(manager.LocalPlayer == null, "未确定本地玩家时不认作房主");
+    PlayerControl.LocalPlayer = guest;
+    Check(manager.LocalPlayer == assigned, "房客按需绑定已收到职业的实体");
+    manager.Initialize();
+    manager.Initialize();
+    Check(manager.LocalPlayer.Role == "crewmate" && manager.AllPlayers.Count() == 2, "重复初始化不重建职业");
+    guest.Data.IsDead = true;
+    manager.Update();
+    Check(manager.GetPlayer(1) == assigned, "死亡不会丢失玩家绑定");
+    guest.Data.Disconnected = true;
+    manager.Update();
+    Check(assigned.Released && manager.LocalPlayer == null, "断开连接释放房客实体");
+    PlayerControl.AllPlayerControls.Remove(guest);
+    var replacement = new PlayerControl { PlayerId = 1 };
+    PlayerControl.LocalPlayer = replacement;
+    Check(manager.LocalPlayer.Control == replacement && manager.LocalPlayer.Role == null, "复用玩家编号不继承旧职业");
+    PlayerControl.LocalPlayer = host;
+    AmongUsClient.Instance.allClients.Remove(2);
+    FreePlayDummyPatch.Prefix();
+    FreePlayDummyPatch.Prefix();
+    Check(PlayerControl.AllPlayerControls.Count(p => p.isDummy) == 5, "单人只补齐目标数量，不重复生成");
+    var previousHost = manager.LocalPlayer;
+    previousHost.Role = "jester";
+    manager.Release();
+    var nextHost = GameManager.Instance.LocalPlayer;
+    Check(previousHost.Released && LightInDark.RPCs.RpcDefinitions.PendingCleared && nextHost != previousHost &&
+          nextHost.Control == host && nextHost.Role == null, "连续开局复用玩家对象时清空职业和挂起消息");
 
     if (args.Length > 0)
     {

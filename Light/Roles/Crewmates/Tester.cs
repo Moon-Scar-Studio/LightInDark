@@ -51,7 +51,7 @@ public class Tester : RoleTemplate
     ///    → 所以**自己也会收到**（本地执行）+ **别人也能收到**（网络分发）✓
     ///    这就是验证 RPC 链路最省事的办法 ✓
     /// </summary>
-    [LidRPC]
+    [LidRPC(AllowInLobby = true)]
     public static void TesterPing(byte fromPlayerId, string note)
     {
         try

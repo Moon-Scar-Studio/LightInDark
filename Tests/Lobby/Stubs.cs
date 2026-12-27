@@ -41,6 +41,7 @@ public class AmongUsClient : UnityEngine.Object
 {
     public static AmongUsClient Instance;
     public bool AmHost = true;
+    public readonly List<int> allClients = new() { 1 };
     public InnerNet.InnerNetClient.GameStates GameState = InnerNet.InnerNetClient.GameStates.Joined;
 }
 public class GameOptionsManager : UnityEngine.Object
@@ -69,6 +70,7 @@ public class StartButton : UnityEngine.Object
     public void ChangeButtonText(string text) => Text = text;
 }
 public class Text : UnityEngine.Object { public string text; }
+public class LobbyBehaviour { public void Start() { } }
 public class GameStartManager : UnityEngine.Object
 {
     public enum StartingStates { NotStarting, Countdown, Starting }
@@ -108,13 +110,29 @@ public class GameStartManager : UnityEngine.Object
 public class PlayerControl : UnityEngine.Object
 {
     public static readonly List<PlayerControl> AllPlayerControls = new();
+    public static PlayerControl LocalPlayer;
+    public bool isDummy;
     public byte PlayerId;
+    public PlayerData Data = new();
     public void OnDestroy() { }
 }
 namespace Light
 {
     public class Settings { public int HandshakeMode; }
     public static class LightPlugin { public static Settings LightSettingsData = new(); }
+}
+public class PlayerData { public bool Disconnected, IsDead; }
+namespace Light.Utilities
+{
+    public static class DummySpawner
+    {
+        public static int SpawnNow(int count)
+        {
+            for (int i = 0; i < count; i++)
+                PlayerControl.AllPlayerControls.Add(new() { isDummy = true, PlayerId = (byte)PlayerControl.AllPlayerControls.Count });
+            return count;
+        }
+    }
 }
 namespace Light.Patches { public static class DebugMode { public static bool Enabled; } }
 namespace Light.Handshake
@@ -136,6 +154,7 @@ namespace LightInDark.Core
     public static class LightLogger
     {
         public static void Log(string value) { }
+        public static void LogVerbose(string value) { }
         public static void LogWarning(string value) { }
         public static void LogError(string value, Exception error) => throw new Exception(value, error);
     }
@@ -148,15 +167,30 @@ namespace Light.Roles.Assignment
 }
 namespace LightInDark.Game
 {
+    public class Player(PlayerControl control) : LightInDark.Core.IGameOperator
+    {
+        public PlayerControl Control = control;
+        public bool Released;
+        public string Role;
+        public bool IsDeadObject => Control == null || Control.Data == null || Control.Data.Disconnected || Control.Data.IsDead;
+        public void Release() => Released = true;
+    }
     public static class EndGameManager
     {
         public static Func<bool> AutomaticEndBlocked;
-        public static void OnNewGameStart() { }
+        public static int Starts;
+        public static void OnNewGameStart() => Starts++;
     }
 }
 namespace LightInDark.RPCs
 {
-    public static class RpcDefinitions { public static void SyncGameMode(string id) => LightInDark.Game.GameModeManager.ApplyRemote(id); }
+    public static class RpcDefinitions
+    {
+        public static void SyncGameMode(string id) => LightInDark.Game.GameModeManager.ApplyRemote(id);
+        public static bool PendingCleared;
+        public static void ClearPendingRoles() => PendingCleared = true;
+        public static void FlushPendingRoles() { }
+    }
 }
 namespace LightInDark.Events
 {

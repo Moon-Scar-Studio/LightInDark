@@ -161,4 +161,11 @@ namespace LightInDark.Events
         public PlayerExileEvent() { }
         public PlayerExileEvent(PlayerControl exiled, Game.PlayerState state = Game.PlayerState.Exile) { Exiled = exiled; State = state; }
     }
+
+    /// <summary>放逐演出收尾时触发，包含最终放逐结果。</summary>
+    public class ExileSceneEndEvent : IEvent
+    {
+        public byte? ExiledPlayerId { get; init; }
+        public bool IsTie { get; init; }
+    }
 }

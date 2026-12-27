@@ -132,9 +132,11 @@ class Program
         HandshakeManager.Initialize(); HandshakeManager.Reset(); CustomRPC.Sent.Clear(); PlayerControl.AllPlayerControls.Clear();
         AmongUsClient.Instance=new(); Light.LightPlugin.LightSettingsData=new(); PlayerControl.LocalPlayer=null;
         var host=Player(0); var guest=Player(1);
+        var dummy = Player(3); dummy.isDummy = true;
         HandshakeManager.Tick(); Check(!HandshakeManager.HasPending(),"joining before local player is ready does not create a broken challenge");
         PlayerControl.LocalPlayer=host; HandshakeManager.Tick();
-        Check(HandshakeManager.HasPending() && CustomRPC.Sent.Count==1,"lobby tick discovers previously joined player");
+        Check(HandshakeManager.HasPending() && CustomRPC.Sent.Count==1 && (byte)CustomRPC.Sent[0].Values[0] == 1, "大厅仅向房客握手，跳过假人");
+        PlayerControl.AllPlayerControls.Remove(dummy);
         int nonce=(int)CustomRPC.Sent[0].Values[1]; Time.realtimeSinceStartup=2.5f; HandshakeManager.Tick();
         Check(CustomRPC.Sent.Count==2 && (int)CustomRPC.Sent[1].Values[1]==nonce,"lost challenge is retried with same nonce");
         CustomRPC.CurrentSender=2;
@@ -245,6 +247,7 @@ class Program
     {
         try
         {
+            if(args.Contains("--handshake-only")) { HandshakeTests(); return 0; }
             if(args.Contains("--config-only")) { ConfigTests(); return 0; }
             if(args.Contains("--popup-only")) { PopupTests(); return 0; }
             GridTests(); ConfigTests(); PopupTests(); CryptoTests(); HandshakeTests();

@@ -16,6 +16,18 @@ namespace LightInDark.Events
     //  避免在原版 Update / coroutine 中直接同步调用导致的开局卡死。
     // =====================================================================
 
+    [HarmonyPatch]
+    internal static class RoundPlayersResetPatch
+    {
+        [HarmonyPatch(typeof(LobbyBehaviour), nameof(LobbyBehaviour.Start))]
+        [HarmonyPrefix]
+        internal static void EnterLobby() => Game.GameManager.Instance.Release();
+
+        [HarmonyPatch(typeof(MainMenuManager), nameof(MainMenuManager.Start))]
+        [HarmonyPrefix]
+        internal static void LeaveRoom() => Game.GameManager.Instance.Release();
+    }
+
     /// <summary>
     /// 开机动画 <see cref="HudManager.CoShowIntro"/> 拦截。
     /// CoShowIntro 原版流程：等 ShipStatus -> 实例化 IntroCutscene -> CoBegin -> 玩家落点 -> GameManager.StartGame。
@@ -49,10 +61,6 @@ namespace LightInDark.Events
             try
             {
                 LightLogger.Log("[DeepLifecycle] ShipStatus.Begin 触发（角色分配完成后）");
-
-                // 客户端不跑 RoleManager.SelectRoles，Player 表只在这里补建（幂等）——
-                // 否则客户端整局没有职业、也没有自由模式的调试按钮。
-                try { LightInDark.Game.GameManager.Instance.Initialize(); } catch { }
 
                 EventTriggers.OnShipBegin();
             }
