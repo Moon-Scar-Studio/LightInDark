@@ -1,3 +1,8 @@
+> [!INFO]
+> 本分支为原main分支的第346条commit中分离。
+> 为LightInDark进行整体重做（remake）。  
+> 重做完毕后会合并到main分支。
+
 
 ![Mod Title](./Image/LightInDark.png)
 
