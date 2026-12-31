@@ -1,4 +1,4 @@
-> [!INFO]
+> [!NOTE]
 > 本分支为原main分支的第346条commit中分离。
 > 为LightInDark进行整体重做（remake）。  
 > 重做完毕后会合并到main分支。
@@ -24,10 +24,10 @@
 > [!WARNING]
 > 本模组使用了 AI 工具进行辅助开发。
 >
-> 本项目隶属于 Moon-Scar 制作室。
+
 
 ## 模组简介
-- 本项目是游戏Among Us的 **All-Client(全客户端)** 模组，添加了对游戏的优化、更多的职业、诸多功能等。  
+- 本项目是游戏Among Us的 **All-Client(全客户端)** 模组，添加了对游戏的优化、更多的职业、诸多功能。  
 
 ## 兼容性
 
@@ -41,17 +41,11 @@
 
 ## 参考来源
 
-**※ 不分先后顺序**
-- [FinalSuspect](https://github.com/Slok7565/FinalSuspect) 从该项目得知了如何更改服务器下拉选择框排版以及背景图替换的正确方式。  
-- [Nebula on The Ship](https://github.com/Dolly1016/Nebula) 许多API的Util部分、Role注册、Button排版以及注册源于NoS，同时**参考了其 UI 的创建方式**。  
-- [AUnlocker](https://github.com/astra1dev/AUnlocker) 装扮解锁、会议中显示任务面板均源于此项目。   
-- [TownofNext-Edited](https://github.com/qin-qwq/TownofNext-Edited) 从此项目了解了更改文本框上方limit文字的方法以及聊天框复制粘贴全选功能。  
-- [Reactor](https://github.com/NuclearPowered/Reactor) 从此项目了解了自定义RPC的正确注册方式。  
-- [MiraAPI](https://github.com/All-Of-Us-Mods/MiraAPI) 从此处了解了部分Role注册方式。
+暂无。
 
 ## 社区群聊
 
-- [Discord](https://discord.gg/E6KjzMEJ3) | [QQ群](https://qm.qq.com/q/pzidBWHIxG)  
+-  [QQ群](https://qm.qq.com/q/pzidBWHIxG)  
 
 ## 许可证
 
