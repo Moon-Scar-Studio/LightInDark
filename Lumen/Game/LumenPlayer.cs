@@ -1,4 +1,4 @@
-﻿using Lumen.Role;
+using Lumen.Role;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -28,4 +28,10 @@ public sealed class Player
     /// 该玩家的职业实例。
     /// </summary>
     public RoleInstance? Role { get; internal set; }
+
+    /// <summary>
+    /// 当前是否存活。开局创建的对局玩家默认存活；
+    /// 后续由对局死亡流程更新这个只读状态。
+    /// </summary>
+    public bool Alive { get; internal set; } = true;
 }

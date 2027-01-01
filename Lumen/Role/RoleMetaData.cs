@@ -26,7 +26,7 @@ public static class LightRoleTeams
 }
 public sealed class RoleMetaData
 {
-    public RoleMetaData(string key,Color color,RoleCategory category,RoleTeam team, IConfiguration configuration = null!)
+    public RoleMetaData(string key,Color color,RoleCategory category,RoleTeam team, List<IConfiguration> configuration = null!)
     {
         // 判定参数是否合法
         if (string.IsNullOrWhiteSpace(key))

@@ -1,4 +1,4 @@
-﻿using LightInDark.Roles;
+using LightInDark.Roles;
 using LightInDark.Roles.Crewmate;
 using Lumen.Game;
 using Lumen.Role;
@@ -11,6 +11,11 @@ internal class Program
 {
     static void Main(string[] args)
     {
+        EventSystemTests.Run();
+        RoleBaseTests.Run();
+        AllocationTests.Run();
+        LocalizationTests.Run();
+
         var catalog = new RoleCatalog();
         catalog.Register(Sheriff.Definition);
 

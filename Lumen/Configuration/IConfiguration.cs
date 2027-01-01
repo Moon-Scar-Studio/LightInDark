@@ -8,4 +8,5 @@ namespace Lumen.Configuration;
 
 public interface IConfiguration
 {
+    
 }
