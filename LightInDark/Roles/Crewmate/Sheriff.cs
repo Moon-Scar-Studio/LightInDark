@@ -17,7 +17,8 @@ public class Sheriff : RoleDefinition<Sheriff.Instance>
 
     }
     protected override Instance CreateRuntime(RoleContext context) => new(context);
-    
+    public static readonly Sheriff Definition = new();
+
     public class Instance : RoleInstance
     {
         public Instance(RoleContext context) : base(context) { } 
