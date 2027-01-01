@@ -19,14 +19,12 @@ public class ExampleFakeRole : RoleBase<ExampleFakeRole.Instance>  // 该基类�
 
     ExampleFakeRole():base(new RoleMetaData(
         "ExampleFakeRole",Color.Green,RoleCategory.Crewmate,LightRoleTeams.Crewmate
-        ,new List<IConfiguration> { MaxUses } 
+        ,new List<IConfiguration> { MaxUses, CoolDown } 
 
         ))
     {
 
     }
-
-    public static readonly ExampleFakeRole MyRole = new();
 
     static readonly IntConfiguration MaxUses = new("maxuses",(1,10,1),5);
     // 参数分析：
@@ -35,6 +33,8 @@ public class ExampleFakeRole : RoleBase<ExampleFakeRole.Instance>  // 该基类�
     // 3.默认值
     static readonly FloatConfiguration CoolDown = new("cooldown",(5,60,2.5f),20);
     // fc的步长必选。
+
+    public static readonly ExampleFakeRole MyRole = new();
 
     // 注意，这里不定义职业最大数量和职业生成概率，那是每个职业都有的。
     // 但是防止有些职业就是不想要，那么可以设置不要。
@@ -122,39 +122,5 @@ public class AblityButton
     }
     public void ShowButtonIcon(string c) { }
     public void UpdateButtonIcon(string c) { }
-}
-public class IntConfiguration:IConfiguration
-{
-    public IntConfiguration(string key,(int min,int max,int step) range,int defaultValue)
-    {
-        
-    }
-    public IntConfiguration(string key, (int min, int max) range, int defaultValue)
-    {
-        // 没传step，默认给赋值了1，剩余逻辑都一样
-    }
-    public int GetValue() {  return 0; }
-
-}
-public class FloatConfiguration : IConfiguration
-{
-    public FloatConfiguration(
-        string key,
-        (float min,float max,float step) range,
-        int defauleValue
-        )
-    {
-
-    }
-    public float GetValue()
-    {
-        return 0;
-    }
-}
-enum FloatDecorate
-{
-    None,
-    Second // xxxs
-        // 后续还有x等内容。
 }
 public class Image { }

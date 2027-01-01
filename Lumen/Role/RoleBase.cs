@@ -1,7 +1,12 @@
+using System.Collections.Generic;
+using Lumen.Configuration;
+
 namespace Lumen.Role;
 
 public abstract class RoleBase : RoleDefinition
 {
+    private RoleAllocationOptions? _allocation;
+
     protected RoleBase(RoleMetaData metaData) : base(metaData)
     {
     }
@@ -18,6 +23,23 @@ public abstract class RoleBase : RoleDefinition
     public virtual bool HasTasks => MetaData.Category == RoleCategory.Crewmate;
     public virtual int TaskCount => HasTasks ? -1 : 0;
     public virtual bool TasksCountTowardProgress => HasTasks;
+
+    public RoleAllocationOptions Allocation => _allocation ??= new RoleAllocationOptions(this);
+
+    public IEnumerable<IConfiguration> AllConfigurations
+    {
+        get
+        {
+            foreach (IConfiguration item in MetaData.Configurations)
+                yield return item;
+
+            if (Allocation.MaxCount is not null)
+                yield return Allocation.MaxCount;
+
+            if (Allocation.Chance is not null)
+                yield return Allocation.Chance;
+        }
+    }
 }
 
 public abstract class RoleBase<TRuntime> : RoleDefinition<TRuntime>

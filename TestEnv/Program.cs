@@ -15,6 +15,7 @@ internal class Program
         RoleBaseTests.Run();
         AllocationTests.Run();
         LocalizationTests.Run();
+        ConfigurationTests.Run();
 
         var catalog = new RoleCatalog();
         catalog.Register(Sheriff.Definition);

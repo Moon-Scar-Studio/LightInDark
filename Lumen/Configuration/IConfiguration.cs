@@ -1,12 +1,16 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-
 namespace Lumen.Configuration;
 
 public interface IConfiguration
 {
-    
+    string Key { get; }
+    string LocalKey { get; }
+    object DefaultValue { get; }
+    object Value { get; }
+    bool TrySetValue(object? value);
+    void ResetToDefault();
+}
+
+internal interface IConfigurationBinding
+{
+    void Bind(string roleKey);
 }

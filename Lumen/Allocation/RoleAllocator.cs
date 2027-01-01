@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Lumen.Configuration;
 using Lumen.Game;
 using Lumen.Role;
 using Lumen.Runtime;
@@ -30,6 +31,26 @@ public sealed class RoleAllocator
     public RoleAllocator(RoleCatalog catalog)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+    }
+
+    public AssignmentConfig CreateConfig(int impostorCount)
+    {
+        var quotas = new Dictionary<string, RoleQuota>(StringComparer.Ordinal);
+
+        foreach (RoleDefinition definition in _catalog.Definitions)
+        {
+            if (definition is not RoleBase role || !role.RoleCanSpawn)
+                continue;
+
+            RoleAllocationOptions options = role.Allocation;
+            int maxCount = options.MaxCount?.GetValue() ?? 1;
+            int chance = options.Chance?.GetValue() ?? 100;
+
+            if (maxCount > 0 && chance > 0)
+                quotas.Add(role.Key, new RoleQuota(maxCount, chance));
+        }
+
+        return new AssignmentConfig(impostorCount, quotas);
     }
 
     public IReadOnlyList<RoleAssignment> Assign(
