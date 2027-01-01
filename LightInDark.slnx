@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="LightInDark/LightInDark.csproj" />
   <Project Path="Lumen/Lumen.csproj" />
+  <Project Path="TestEnv/TestEnv.csproj" Id="d63d2fdb-30db-4989-9c7c-93521a7f2b03" />
 </Solution>
