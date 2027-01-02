@@ -72,71 +72,27 @@ internal static class FreePlayControls
         try
         {
             var operate = ResourceHelper.LoadSpriteFromResource("Light.Resources.Roles.FreePlayOperate.png", 115f);
-        var revive = ResourceHelper.LoadSpriteFromResource("Light.Resources.Roles.FreePlayRevive.png", 115f);
-        var suicide = ResourceHelper.LoadSpriteFromResource("Light.Resources.Roles.FreePlaySuicide.png", 115f);
-        var plainFont = Light.UI.Window.MenuTextTemplate2.Font;
-        var plainMaterial = Light.UI.Window.MenuTextTemplate2.FontMaterial;
+            var revive = ResourceHelper.LoadSpriteFromResource("Light.Resources.Roles.FreePlayRevive.png", 115f);
+            var suicide = ResourceHelper.LoadSpriteFromResource("Light.Resources.Roles.FreePlaySuicide.png", 115f);
+            void Add(string label, KeyCode key, Sprite icon, Action onClick, Func<bool>? visible = null)
+            {
+                var config = new RoleButtonConfig
+                {
+                    Label = label, Hotkey = key, Icon = icon,
+                    StartOnCooldown = false, AlwaysShow = true, IsLeftSide = true,
+                    PlainLabel = true,
+                    PlainFont = Window.MenuTextTemplate2.Font,
+                    PlainFontMaterial = Window.MenuTextTemplate2.FontMaterial,
+                    CanShow = () => InGame() && (visible == null || visible())
+                };
+                _buttons.Add(LightInDark.UI.Ability.AbilityButton.CreateForPlayer(local, config, onClick));
+            }
 
-        // ★ 2026-10-25 用户要求：自由模式左侧加「RPC 触发器」按钮（带搜索框，搜名字 / id ✓）
-        _buttons.Add(LightInDark.UI.Ability.AbilityButton.CreateForPlayer(local, new RoleButtonConfig
-        {
-            Label = "RPC 触发器",
-        }, () => DebugTools.RpcTriggerPanel.OpenWindow()));
-        _buttons.Add(LightInDark.UI.Ability.AbilityButton.CreateForPlayer(local, new RoleButtonConfig
-        {
-            Label = "选择职业",
-            Hotkey = KeyCode.Z,
-            StartOnCooldown = false,
-            AlwaysShow = true,
-            IsLeftSide = true,
-            PlainLabel = true,
-            PlainFont = plainFont,
-            PlainFontMaterial = plainMaterial,
-            Icon = operate,
-            CanShow = InGame,
-        }, () => DebugTools.RoleDebugPanel.OpenWindow()));
-
-        _buttons.Add(LightInDark.UI.Ability.AbilityButton.CreateForPlayer(local, new RoleButtonConfig
-        {
-            Label = "自杀",
-            Hotkey = KeyCode.X,
-            StartOnCooldown = false,
-            AlwaysShow = true,
-            IsLeftSide = true,
-            PlainLabel = true,
-            PlainFont = plainFont,
-            PlainFontMaterial = plainMaterial,
-            Icon = suicide,
-            CanShow = () => InGame() && !local.IsDead,
-        }, () => RpcDefinitions.Suicide(local.Control, true, "freeplay", PlayerState.Suicide)));
-
-        _buttons.Add(LightInDark.UI.Ability.AbilityButton.CreateForPlayer(local, new RoleButtonConfig
-        {
-            Label = "BUFF 测试",
-            Hotkey = KeyCode.B,
-            StartOnCooldown = false,
-            AlwaysShow = true,
-            IsLeftSide = true,
-            PlainLabel = true,
-            PlainFont = plainFont,
-            PlainFontMaterial = plainMaterial,
-            Icon = operate,
-            CanShow = InGame,
-        }, () => DebugTools.BuffDebugPanel.OpenWindow()));
-
-        _buttons.Add(LightInDark.UI.Ability.AbilityButton.CreateForPlayer(local, new RoleButtonConfig
-        {
-            Label = "复活",
-            Hotkey = KeyCode.Y,
-            StartOnCooldown = false,
-            AlwaysShow = true,
-            IsLeftSide = true,
-            PlainLabel = true,
-            PlainFont = plainFont,
-            PlainFontMaterial = plainMaterial,
-            Icon = revive,
-            CanShow = () => InGame() && local.IsDead,
-        }, () => RpcDefinitions.FreePlayRevive(local.Control.PlayerId)));
+            Add("选择职业", KeyCode.Z, operate, DebugTools.RoleDebugPanel.OpenWindow);
+            Add("自杀", KeyCode.X, suicide, () => RpcDefinitions.Suicide(local.Control, true, "freeplay", PlayerState.Suicide), () => !local.IsDead);
+            Add("复活", KeyCode.Y, revive, () => RpcDefinitions.FreePlayRevive(local.Control.PlayerId), () => local.IsDead);
+            Add("BUFF 测试", KeyCode.B, operate, DebugTools.BuffDebugPanel.OpenWindow);
+            Add("RPC 触发器", KeyCode.None, operate, DebugTools.RpcTriggerPanel.OpenWindow, () => !local.IsDead);
 
             if (_buttons.Count != 5 || _buttons.Exists(b => b == null))
                 throw new InvalidOperationException("自由模式按钮实例创建不完整");
@@ -153,7 +109,8 @@ internal static class FreePlayControls
         var client = AmongUsClient.Instance;
         if (client == null || client.GameState != InnerNet.InnerNetClient.GameStates.Started) return false;
         if (!GameModeManager.AllowRoleChanges) return false;
-        if (MeetingHud.Instance != null || IntroCutscene.Instance != null) return false;
+        if (MeetingHud.Instance != null || ExileController.Instance != null || IntroCutscene.Instance != null ||
+            Minigame.Instance != null || UiModalGuard.AnyOpen) return false;
         if (MapBehaviour.Instance != null && MapBehaviour.Instance.IsOpen) return false;
         return true;
     }

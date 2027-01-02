@@ -25,7 +25,7 @@ public static class GameModeLobbyPatch
     private static int Minimum(GameModeDefinition mode)
     {
         int minimum = mode.MinimumPlayers;
-        if (DebugMode.Enabled) minimum = System.Math.Min(minimum, 1);
+        if (DebugMode.Enabled) minimum = 0;
 #if DEBUG
         minimum = System.Math.Min(minimum, 1);
 #endif

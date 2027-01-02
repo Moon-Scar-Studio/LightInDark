@@ -49,6 +49,7 @@ namespace UnityEngine
         public float x = x, y = y, z = z;
         public static Vector3 zero => new(0, 0, 0);
         public static Vector3 one => new(1, 1, 1);
+        public static Vector3 Scale(Vector3 a, Vector3 b) => new(a.x*b.x, a.y*b.y, a.z*b.z);
         public static Vector3 operator +(Vector3 a, Vector3 b) => new(a.x+b.x,a.y+b.y,a.z+b.z);
         public static Vector3 operator -(Vector3 a, Vector3 b) => new(a.x-b.x,a.y-b.y,a.z-b.z);
         public static Vector3 operator *(Vector3 a, float f) => new(a.x*f,a.y*f,a.z*f);

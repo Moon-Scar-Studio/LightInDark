@@ -123,6 +123,9 @@ Frame();
 Check(RoleButtonManager.Count == 1, "HUD absence does not remove pending buttons");
 var hud = Hud(); Frame();
 Check(button.HasUI && button.IsVisible, "HUD readiness creates and displays queued button");
+HudLayoutSettings.IsModalOpen = () => true;
+Check(!button.TryClick() && clicks == 0 && button.UsesLeft == 2, "模态窗口打开时技能点击不穿透、不消耗次数");
+HudLayoutSettings.IsModalOpen = null;
 Check(button.TryClick() && clicks == 1 && button.UsesLeft == 1, "click executes once and consumes one use");
 Check(!button.TryClick() && clicks == 1, "same-frame repeated click is rejected");
 Frame(0.5f);
@@ -282,7 +285,7 @@ if (args.Length > 0)
     foreach (var name in new[] {"VictoryContext","VictoryRules","VictoryResult","GameModeDefinition","GameModeRegistry"})
         Check(types.ContainsKey("LightInDark.Game."+name), "built public gameplay API: "+name);
     var rpc = types["LightInDark.RPCs.RpcDefinitions"];
-    foreach (var name in new[] {"SyncVictory","SyncGameMode","ForceEndGameInvalid"})
+    foreach (var name in new[] {"SyncVictory","SyncGameMode","ForceEndGameInvalid","SyncDummy"})
         Check(rpc.Methods.Single(m => m.Name == name).CustomAttributes.Any(a => a.AttributeType.Name == "LidRPCAttribute"
             && a.Properties.Any(p => p.Name == "OnlyHost" && Equals(p.Argument.Value,true))), "built host-only RPC: "+name);
     foreach (var name in new[] {"RoleButtonsHudUpdatePatch","MeetingHudStartPatch","MeetingHudOnDestroyPatch"})

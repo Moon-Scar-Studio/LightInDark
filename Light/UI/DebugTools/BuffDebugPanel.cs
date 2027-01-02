@@ -18,7 +18,7 @@ namespace Light.UI.DebugTools;
 /// </summary>
 public static class BuffDebugPanel
 {
-    private static readonly Vector2 WindowSize = new(5.8f, 6.0f);
+    private static readonly Vector2 WindowSize = new(5.8f, 5.0f);
 
     private static HudUIWindow? _window;
     private static int _frame;
@@ -71,7 +71,7 @@ public static class BuffDebugPanel
     {
         try
         {
-            if (_window != null)
+            if (_window?.GameObject != null)
             {
                 _window.Close();
                 _window = null;
@@ -100,19 +100,20 @@ public static class BuffDebugPanel
             window.ClearContent();
 
             var me = Player.LocalPlayer;
-            window.AddText(me == null ? "取不到本地玩家" : StatusLine(me), 1.1f, TextAlignmentOptions.Center);
-            window.AddMargin(0.1f);
+            var status = window.AddText(me == null ? "取不到本地玩家" : StatusLine(me), 1.1f, TextAlignmentOptions.Center);
+            if (status != null) status.overflowMode = TextOverflowModes.Ellipsis;
+            var size = new Vector2(3.8f, 0.42f);
 
-            window.AddButton("加速 ×1.3（10 秒）", () => Apply(SpeedBoostBuff.MyBuff), new Vector2(3.8f, 0.5f), null);
-            window.AddButton("视野 ×1.5（10 秒）", () => Apply(new ViewDistanceBuff(1.5f, 10f)), new Vector2(3.8f, 0.5f), null);
-            window.AddButton("缩小 ×0.6（10 秒）", () => Apply(new ScaleBuff(0.6f, 10f)), new Vector2(3.8f, 0.5f), null);
-            window.AddButton("个人小黑人（15 秒）", () => Apply(ShadowBuff.MyBuff), new Vector2(3.8f, 0.5f), null);
+            window.AddButton("加速 ×1.3（10 秒）", () => Apply(SpeedBoostBuff.MyBuff), size);
+            window.AddButton("视野 ×1.5（10 秒）", () => Apply(new ViewDistanceBuff(1.5f, 10f)), size);
+            window.AddButton("缩小 ×0.6（10 秒）", () => Apply(new ScaleBuff(0.6f, 10f)), size);
+            window.AddButton("个人小黑人（15 秒）", () => Apply(ShadowBuff.MyBuff), size);
 
             bool anonymous = PlayerAppearance.IsGlobalAnonymous;
             window.AddButton(anonymous ? "小黑人（全场整局）：关" : "小黑人（全场整局）：开",
-                ToggleAnonymous, new Vector2(3.8f, 0.5f), null);
+                ToggleAnonymous, size);
 
-            window.AddButton("清除全部 Buff", ClearAll, new Vector2(3.8f, 0.5f), null);
+            window.AddButton("清除全部 Buff", ClearAll, size);
             window.AddButton("关闭", () => { try { window.Close(); } catch { } _window = null; },
                 new Vector2(1.8f, 0.45f), null);
 

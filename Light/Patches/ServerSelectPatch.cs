@@ -68,7 +68,7 @@ internal static class EnterCodeServerPatch
             _selector = UnityEngine.Object.Instantiate(template.gameObject, parent, false);
             _selector.name = "LightEnterCodeServer";
             _selector.SetActive(false);
-            var position = panel.fieldsContainer.transform.localPosition + _originalRow.transform.localPosition;
+            var position = parent.InverseTransformPoint(_originalRow.transform.position);
             _selector.transform.localPosition = new Vector3(position.x, position.y, -5f);
             var box = _selector.transform.Find(create.serverButton.name);
             _button = box.GetComponentInChildren<PassiveButton>(true);
@@ -111,7 +111,9 @@ internal static class EnterCodeServerPatch
         name ??= RegionName(DestroyableSingleton<ServerManager>.Instance.CurrentRegion);
         foreach (var label in _button!.GetComponentsInChildren<TextMeshPro>(true))
         {
-            label.richText = true;
+            label.enableWordWrapping = false;
+            label.enableAutoSizing = true;
+            label.overflowMode = TextOverflowModes.Ellipsis;
             label.text = name;
         }
     }
@@ -178,14 +180,13 @@ public static class ServerDropDownPatch
         float buttonSpacing = enterCode ? 0.55f : 0.5f;
         var regions = LightServerList.AllowedRegions().OrderBy(ServerManager.DefaultRegions.Contains).ToList();
         var current = DestroyableSingleton<ServerManager>.Instance.CurrentRegion;
-        int originalCount = regions.Count;
         int removed = regions.RemoveAll(region => region.Name == current.Name);
         if (enterCode || removed > 0)
         {
             __instance.defaultButtonSelected = __instance.firstOption;
             __instance.firstOption.ChangeButtonText(EnterCodeServerPatch.RegionName(current));
         }
-        int options = enterCode ? regions.Count : originalCount;
+        int options = regions.Count;
         int totalColumns = Math.Max(1, (options + maxPerColumn - 1) / maxPerColumn);
         for (int i = 0; i < regions.Count; i++)
         {
@@ -197,21 +198,19 @@ public static class ServerDropDownPatch
             serverListButton.transform.localPosition = new Vector3(xPos, yPos, -1f);
             serverListButton.transform.localScale = Vector3.one;
 
+            serverListButton.Text.enableWordWrapping = false;
+            serverListButton.Text.enableAutoSizing = true;
+            serverListButton.Text.overflowMode = TextOverflowModes.Ellipsis;
             serverListButton.Text.text = EnterCodeServerPatch.RegionName(region);
             serverListButton.Text.ForceMeshUpdate();
             serverListButton.Button.OnClick.RemoveAllListeners();
             serverListButton.Button.OnClick.AddListener((Action)(() => __instance.ChooseOption(region)));
-            __instance.controllerSelectable.Add(serverListButton.Button);
+            if (!__instance.controllerSelectable.Contains(serverListButton.Button))
+                __instance.controllerSelectable.Add(serverListButton.Button);
         }
-        if (enterCode)
-        {
-            int rows = Math.Min(options, maxPerColumn);
-            __instance.background.transform.localPosition = new Vector3(0f, __instance.initialYPos - 0.3f * (rows - 1), 0f);
-            __instance.background.size = new Vector2(totalColumns * columnWidth, 0.6f * (1 + rows));
-            return false;
-        }
-        float backgroundHeight = 1.2f + buttonSpacing * (maxPerColumn - 1);
-        float backgroundWidth = totalColumns > 1 ? columnWidth * (totalColumns - 1) + __instance.background.size.x : __instance.background.size.x;
+        int rows = Math.Clamp(options, 1, maxPerColumn);
+        float backgroundHeight = 1.2f + (enterCode ? 0.6f : buttonSpacing) * (rows - 1);
+        float backgroundWidth = columnWidth * totalColumns;
         __instance.background.transform.localPosition = new Vector3(0f,__instance.initialYPos - (backgroundHeight - 1.2f) / 2f,0f);
         __instance.background.size = new Vector2(backgroundWidth, backgroundHeight);
         return false;
@@ -242,8 +241,9 @@ public static class ServerDropDownPatch
         float backgroundHeight = 1.2f + buttonSpacing * (maxRows - 1);
         float backgroundWidth = columnCount > 1 ? columnSpacing * (columnCount - 1) + 5 : 5;
 
-        __instance.background.transform.localPosition = new Vector3(4f, __instance.initialYPos - (backgroundHeight - 1.2f) / 2f, 0f);
-        __instance.background.size = new Vector2(backgroundWidth, backgroundHeight); ;
+        float centerX = (columnCount - 1) * columnSpacing / 2f;
+        __instance.background.transform.localPosition = new Vector3(centerX, __instance.initialYPos - (backgroundHeight - 1.2f) / 2f, 0f);
+        __instance.background.size = new Vector2(backgroundWidth, backgroundHeight);
     }
 }
 //[HarmonyPatch(typeof(AuthManager._CoConnect_d__4), nameof(AuthManager._CoConnect_d__4.MoveNext))]

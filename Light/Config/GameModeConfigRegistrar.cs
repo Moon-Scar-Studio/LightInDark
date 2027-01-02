@@ -24,7 +24,7 @@ public static class GameModeConfigRegistrar
         _item = block.AddConfiguration(Key, GameModeRegistry.All.Select(m => m.DisplayName).ToArray(),
             "游戏模式", "标准模式按配置分配职业并判定胜利；自由模式可切换职业，不会自动结束。下一局生效。");
         _dummyItem = block.AddConfiguration(DummyKey, 0, 0, 14, 1,
-            "自由模式假人数量", "自由模式开局时自动生成的假人数量，仅在单人大厅生效。",
+            "自由模式假人数量", "单人开局前补齐，多人等待所有真人开场后补齐。受房间容量限制。",
             visibleWhen: () => SelectedMode?.Id == GameModeRegistry.FreePlay);
         PresetStore.HookItem(_item);
         PresetStore.HookItem(_dummyItem);

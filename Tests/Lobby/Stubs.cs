@@ -4,6 +4,7 @@ namespace HarmonyLib
     [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true)]
     public class HarmonyPatch : Attribute
     {
+        public HarmonyPatch() { }
         public HarmonyPatch(Type type) { }
         public HarmonyPatch(string name) { }
         public HarmonyPatch(Type type, string name) { }
@@ -18,6 +19,8 @@ namespace UnityEngine
     public class Object
     {
         public bool Destroyed;
+        public static PlayerControl Instantiate(PlayerControl prefab) => new();
+        public static void Destroy(Object obj) => obj.Destroyed = true;
         public static bool operator ==(Object a, Object b) => ReferenceEquals(a, b)
             || (ReferenceEquals(a, null) || a.Destroyed) && (ReferenceEquals(b, null) || b.Destroyed);
         public static bool operator !=(Object a, Object b) => !(a == b);
@@ -25,7 +28,7 @@ namespace UnityEngine
         public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
     }
     public struct Color(float r, float g, float b, float a = 1) { public float r = r, g = g, b = b, a = a; }
-    public static class Time { public static int frameCount; }
+    public static class Time { public static int frameCount; public static float realtimeSinceStartup; }
     public static class Application { public static string persistentDataPath, version = "19.0"; }
 }
 namespace InnerNet
@@ -35,13 +38,13 @@ namespace InnerNet
 namespace AmongUs.GameOptions
 {
     public enum GameModes { Normal, HideNSeek }
-    public class Options { public GameModes GameMode; }
+    public class Options { public GameModes GameMode; public int MaxPlayers = 15; }
 }
-public class AmongUsClient : UnityEngine.Object
+public partial class AmongUsClient : UnityEngine.Object
 {
     public static AmongUsClient Instance;
     public bool AmHost = true;
-    public readonly List<int> allClients = new() { 1 };
+    public readonly List<InnerNet.ClientData> allClients = new() { new() };
     public InnerNet.InnerNetClient.GameStates GameState = InnerNet.InnerNetClient.GameStates.Joined;
 }
 public class GameOptionsManager : UnityEngine.Object
@@ -50,7 +53,7 @@ public class GameOptionsManager : UnityEngine.Object
     public bool HasOptions = true;
     public AmongUs.GameOptions.Options CurrentGameOptions = new();
 }
-public class GameData : UnityEngine.Object { public static GameData Instance; public int PlayerCount = 1; }
+public partial class GameData : UnityEngine.Object { public static GameData Instance; public int PlayerCount = 1; }
 public enum StringNames { StartLabel, WaitingForPlayers }
 public class TranslationController : UnityEngine.Object
 {
@@ -59,6 +62,7 @@ public class TranslationController : UnityEngine.Object
 }
 public static class Palette
 {
+    public static UnityEngine.Color[] PlayerColors = new UnityEngine.Color[18];
     public static UnityEngine.Color EnabledColor = new(1, 1, 1), DisabledClear = new(0, 0, 0, 0);
 }
 public class Glyph : UnityEngine.Object { public UnityEngine.Color Color; public void SetColor(UnityEngine.Color color) => Color = color; }
@@ -107,13 +111,14 @@ public class GameStartManager : UnityEngine.Object
         AmongUsClient.Instance.GameState = InnerNet.InnerNetClient.GameStates.Started;
     }
 }
-public class PlayerControl : UnityEngine.Object
+public partial class PlayerControl : InnerNet.InnerNetObject
 {
     public static readonly List<PlayerControl> AllPlayerControls = new();
     public static PlayerControl LocalPlayer;
     public bool isDummy;
     public byte PlayerId;
-    public PlayerData Data = new();
+    public NetworkedPlayerInfo CachedPlayerData = new();
+    public NetworkedPlayerInfo Data => CachedPlayerData;
     public void OnDestroy() { }
 }
 namespace Light
@@ -121,20 +126,7 @@ namespace Light
     public class Settings { public int HandshakeMode; }
     public static class LightPlugin { public static Settings LightSettingsData = new(); }
 }
-public class PlayerData { public bool Disconnected, IsDead; }
-namespace Light.Utilities
-{
-    public static class DummySpawner
-    {
-        public static int SpawnNow(int count)
-        {
-            for (int i = 0; i < count; i++)
-                PlayerControl.AllPlayerControls.Add(new() { isDummy = true, PlayerId = (byte)PlayerControl.AllPlayerControls.Count });
-            return count;
-        }
-    }
-}
-namespace Light.Patches { public static class DebugMode { public static bool Enabled; } }
+namespace Light.Patches { public static class DebugMode { public static bool Enabled; public static int DummyCount; } }
 namespace Light.Handshake
 {
     public static class HandshakeManager
@@ -184,12 +176,12 @@ namespace LightInDark.Game
 }
 namespace LightInDark.RPCs
 {
-    public static class RpcDefinitions
+    public static partial class RpcDefinitions
     {
         public static void SyncGameMode(string id) => LightInDark.Game.GameModeManager.ApplyRemote(id);
         public static bool PendingCleared;
-        public static void ClearPendingRoles() => PendingCleared = true;
-        public static void FlushPendingRoles() { }
+        public static void ClearPendingRoles() { PendingCleared = true; PendingDummies.Clear(); }
+        public static void FlushPendingRoles() => FlushPendingDummies();
     }
 }
 namespace LightInDark.Events

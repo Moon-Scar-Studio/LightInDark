@@ -174,20 +174,16 @@ namespace Light.Patches
                 if (pc.Data.Disconnected || pc.Data.IsDead) continue;
                 players.Add(pc);
             }
-            players.Sort((a, b) => a.PlayerId.CompareTo(b.PlayerId));     // 原版按 ClientData.Id 排序，这里等价地保证确定性
-
-            // 假人（原版会额外从 GameData.AllPlayers 里补 dummy）
-            try
+            // 原版控制器列表可能晚于玩家数据更新，选角前补齐缺失的假人。
+            foreach (var info in GameData.Instance.AllPlayers)
             {
-                foreach (var info in GameData.Instance.AllPlayers)
-                {
-                    var obj = info?.Object;
-                    if (obj == null || !obj.isDummy) continue;
-                    if (players.Contains(obj)) continue;
-                    players.Add(obj);
-                }
+                if (info == null || info.Disconnected || info.IsDead) continue;
+                var obj = info.Object;
+                if (obj == null || !obj.isDummy || obj.Data != info || players.Any(p => p.PlayerId == info.PlayerId)) continue;
+                if (!PlayerControl.AllPlayerControls.Contains(obj)) PlayerControl.AllPlayerControls.Add(obj);
+                players.Add(obj);
             }
-            catch { }
+            players.Sort((a, b) => a.PlayerId.CompareTo(b.PlayerId));
 
             if (players.Count == 0)
             {
@@ -331,17 +327,13 @@ namespace Light.Patches
                     // §4.6.1：别用 `pc?.Data?.Role` 判 Unity 对象（假 null 挡不住）
                     if (pc.Data == null || pc.Data.Role == null) continue;
 
-                    // 假人只进入自由模式的船员名单，不参与内鬼抽选。
+                    if (pc.Data.Disconnected || pc.Data.IsDead) continue;
+                    // 假人固定为普通船员，不占用真人预定或随机职业名额。
                     if (pc.isDummy)
                     {
-                        if (LightInDark.Game.GameModeManager.AllowRoleChanges)
-                            others.Add(pc.PlayerId);
+                        LightInDark.RPCs.RpcDefinitions.SetRoleByCode(pc.PlayerId, Light.Roles.Crewmates.Crewmate.MyRole.CodeName, null);
                         continue;
                     }
-
-                    // 与原版取材保持一致：排除**已断线**的玩家（原版 RoleManager 里就滤了 Disconnected），
-                    // 否则断线残留条目会白占职业名额（AGENTS 审查 #14）
-                    try { if (pc.Data.Disconnected) continue; } catch { }
 
                     if (pc.Data.Role.IsImpostor)
                         impostors.Add(pc.PlayerId);

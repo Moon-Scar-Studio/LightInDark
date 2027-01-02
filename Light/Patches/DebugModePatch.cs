@@ -130,7 +130,7 @@ namespace Light.Patches
                 DummyCount = Block.AddConfiguration(
                     DebugMode.KeyDummyCount, 0, 0, 14, 1,
                     Language.Translate("config.debug.dummyCount", "生成假人的数量"),
-                    Language.Translate("config.debug.dummyCount.detail", "开局时生成的假人（AI）数量。"),
+                    Language.Translate("config.debug.dummyCount.detail", "调试开局时补齐的假人数量。自由模式使用独立设置。"),
                     visibleWhen: () => Enabled != null && Enabled.GetBool())
                     .WithSuffix(ConfigSuffix.None);
 

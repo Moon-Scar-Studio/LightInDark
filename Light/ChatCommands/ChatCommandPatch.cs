@@ -1,4 +1,3 @@
-using BepInEx.Unity.IL2CPP.Utils.Collections;
 using HarmonyLib;
 using Il2CppSystem.Linq.Expressions.Interpreter;
 using InnerNet;
@@ -189,8 +188,7 @@ public class PatchManager
                             __instance.freeChatField.Clear();
                             return false;
                         }
-                        var co = DummySpawner.CoSpawn(10, msg => SendLocalMessage(msg));
-                        HudManager.Instance.StartCoroutine(co.WrapToIl2Cpp());
+                        SendLocalMessage(FreePlayDummyPatch.Request(10));
                         __instance.freeChatField.Clear();
                         return false;
                     }

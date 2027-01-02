@@ -14,6 +14,8 @@ namespace LightInDark.RPCs
     public class LidRPCAttribute : Attribute
     {
         public bool OnlyHost { get; set; } = false;
+        /// <summary>请求仅交给房主处理，房客不执行本地副本。</summary>
+        public bool ToHost { get; set; }
         public bool AllowInLobby { get; set; }
         public bool Reliable { get; set; } = true;
         /// <summary>是否在发送端本地执行（默认 true）</summary>
@@ -37,6 +39,7 @@ namespace LightInDark.RPCs
             public MethodInfo Method;
             public ParameterInfo[] Parameters;
             public bool OnlyHost;
+            public bool ToHost;
             public bool AllowInLobby;
             public bool Reliable;
             public bool LocalExecute;
@@ -153,6 +156,7 @@ namespace LightInDark.RPCs
                             Method = method,
                             Parameters = method.GetParameters(),
                             OnlyHost = attr.OnlyHost,
+                            ToHost = attr.ToHost,
                             AllowInLobby = attr.AllowInLobby,
                             Reliable = attr.Reliable,
                             LocalExecute = attr.LocalExecute,
@@ -164,6 +168,7 @@ namespace LightInDark.RPCs
                         CustomRPC.Register(hashStr, reader =>
                         {
                             if (!CanDispatch(entry, CustomRPC.Sender)) return;
+                            if (entry.ToHost && !AmongUsClient.Instance.AmHost) return;
                             var args = DeserializeArgs(reader, entry.Parameters);
                             InvokeLocally(entry.Method, args);
                         });
@@ -208,6 +213,17 @@ namespace LightInDark.RPCs
             return !entry.OnlyHost || (sender == PlayerControl.LocalPlayer ? client.AmHost : sender.OwnerId == client.HostId);
         }
 
+        /// <summary>向单个远端玩家发送已注册的单参数 RPC，不在本机执行。</summary>
+        public static void SendTo<T>(PlayerControl target, Action<T> rpc, T value)
+        {
+            if (rpc == null || target == null || target == PlayerControl.LocalPlayer) return;
+            var method = rpc.Method;
+            string name = $"{method.DeclaringType?.FullName}.{method.Name}";
+            if (!_entries.TryGetValue(name.ComputeConstantHash(), out var entry) || entry.Method != method ||
+                entry.ToHost || !CanDispatch(entry, PlayerControl.LocalPlayer)) return;
+            CustomRPC.SendTo(target, name, writer => SerializeArgs(writer, new object[] { value }, entry.Parameters), entry.Reliable);
+        }
+
         /// <summary>
         /// Harmony Prefix — 拦截 [LidRPC] 方法调用。
         /// 发送 RPC + 本地执行。
@@ -225,6 +241,23 @@ namespace LightInDark.RPCs
                 var name = $"{__originalMethod.DeclaringType?.FullName}.{__originalMethod.Name}";
                 if (!_entries.TryGetValue(name.ComputeConstantHash(), out var entry)) return false;
                 if (!CanDispatch(entry, PlayerControl.LocalPlayer)) return false;
+
+                if (entry.ToHost)
+                {
+                    var client = AmongUsClient.Instance;
+                    if (client.AmHost)
+                    {
+                        if (entry.LocalExecute)
+                            CustomRPC.Dispatch(PlayerControl.LocalPlayer, () => InvokeLocally(entry.Method, __args));
+                    }
+                    else if (client.HostId >= 0)
+                    {
+                        var host = client.GetClient(client.HostId)?.Character;
+                        if (host != null && host.OwnerId == client.HostId)
+                            CustomRPC.SendTo(host, name, writer => SerializeArgs(writer, __args, entry.Parameters), entry.Reliable);
+                    }
+                    return false;
+                }
 
                 bool sent = CustomRPC.TrySend(entry.HashStr,
                     writer => SerializeArgs(writer, __args, entry.Parameters), entry.Reliable);
@@ -359,6 +392,7 @@ namespace LightInDark.RPCs
 
         /// <summary>是否只接受房主 ✓</summary>
         public bool OnlyHost { get; }
+        public bool ToHost { get; }
 
         /// <summary>被 patch 的静态方法 ✓</summary>
         public System.Reflection.MethodInfo Method { get; }
@@ -376,6 +410,7 @@ namespace LightInDark.RPCs
             Name = name ?? "";
             Hash = hash;
             OnlyHost = onlyHost;
+            ToHost = method?.GetCustomAttribute<LidRPCAttribute>()?.ToHost == true;
             Method = method;
             Parameters = parameters ?? System.Array.Empty<System.Reflection.ParameterInfo>();
 

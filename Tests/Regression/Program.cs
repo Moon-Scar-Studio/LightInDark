@@ -50,6 +50,38 @@ class Program
             Check(float.IsFinite(use.transform.localPosition.x),$"finite HUD layout at {size.Item1}x{size.Item2}");
         }
         Screen.width=1920; Screen.height=1080;
+        var left = new List<HudContent>();
+        for (int i = 0; i < 8; i++)
+        {
+            var item = new HudContent(new GameObject("Left" + i)) { ShouldBeInLastLine = i >= 3 };
+            if (i == 0) item.OccupiesLine = true;
+            if (i == 1) item.MarkAsKillButtonContent();
+            if (i == 4) item.SetPriority(2000);
+            left.Add(item);
+            grid.RegisterContent(item, true);
+        }
+        grid.RegisterContent(left[2], false);
+        grid.Tick();
+        Check(left[2].IsLeftSide && left[2].CurrentPos.x == 0 && left[2].CurrentPos.y == 1,
+            "重复注册不改变按钮归属，普通按钮排在末行按钮之前");
+        Check(left[1].CurrentPos.x == 0 && left[1].CurrentPos.y == 2, "整行内容和击杀按钮各自预留位置");
+        foreach (var width in new[] { 1920, 1080, 800 })
+        {
+            Screen.width = width;
+            grid.Tick();
+            Check(left.Select(c => (c.CurrentPos.x,c.CurrentPos.y)).Distinct().Count() == left.Count &&
+                left.All(c => c.CurrentPos.x == MathF.Floor(c.CurrentPos.x) && c.TargetLocalPos.x <= -0.5f),
+                $"{width} 宽度下按钮使用独立整格，不越过中线");
+        }
+        Screen.width = 1920;
+        left[2].Transform.gameObject.SetActive(false);
+        grid.Tick();
+        Check(left[4].CurrentPos.x == 0 && left[4].CurrentPos.y == 1, "隐藏按钮后同帧补位");
+        HudLayoutSettings.Compact = true;
+        grid.Tick();
+        Check(Math.Abs(use.transform.parent.localScale.x - 0.72f) < 0.001f, "紧凑布局缩放按钮组");
+        HudLayoutSettings.Compact = false;
+        grid.Tick();
     }
     static void ConfigTests()
     {

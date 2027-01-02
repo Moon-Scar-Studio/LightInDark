@@ -133,6 +133,32 @@ Check(received.SequenceEqual([(42, guest)]) && pings.SequenceEqual([guest]), "�
 Check(batch.SequenceEqual([(2, 4, guest), (3, 6, guest)]) && SenderCleared() && wire.Count == 3,
     "合并消息按序保留每项参数和远端身份且不回发");
 
+wire.Clear();
+client.SwitchTo(host);
+TestRpc.HostRequest(5);
+Check(wire.Count == 0 && TestRpc.LastRequest == (host.PlayerId, 5) && SenderCleared(), "房主自己的请求执行一次且不发包");
+LidRpcRegistry.SendTo(guest, TestRpc.Probe, 77);
+Check(wire.Count == 1 && wire[0].TargetId == guest.OwnerId && TestRpc.Probes == 0, "房主只向目标房客发就绪询问");
+client.SwitchTo(guest);
+LidRpcRegistry.SendTo(host, TestRpc.Probe, 77);
+Check(wire.Count == 1, "定向调用也遵守房主发送限制");
+Deliver(wire[0], host);
+Check(wire.Count == 2 && wire[1].TargetId == host.OwnerId && TestRpc.Probes == 1 &&
+    TestRpc.LastRequest == (host.PlayerId, 5), "房客只向房主应答并且不处理自己的请求");
+client.SwitchTo(host);
+Deliver(wire[1], guest);
+Check(TestRpc.LastRequest == (guest.PlayerId, 77) && SenderCleared(), "房主按真实发送者处理收到的定向应答");
+client.SwitchTo(guest);
+client.HostId = -1;
+TestRpc.HostRequest(8);
+client.HostId = 999;
+TestRpc.HostRequest(9);
+Check(wire.Count == 2 && TestRpc.LastRequest == (guest.PlayerId, 77), "房主连接缺失时不退化为广播或本地执行");
+client.HostId = host.OwnerId;
+client.GameState = GameStates.Joined;
+TestRpc.HostRequest(10);
+LidRpcRegistry.SendTo(host, TestRpc.Probe, 78);
+Check(wire.Count == 3 && wire[2].TargetId == host.OwnerId, "大厅只允许显式开放的定向请求");
 Console.WriteLine($"RPC regression: {checks} checks passed.");
 
 public static class TestRpc
@@ -142,6 +168,22 @@ public static class TestRpc
     public static byte[] Winners;
     public static PlayerControl ResultSender;
     public static byte RequestSender, ChangeSender, RestoredSender;
+    public static (byte, int) LastRequest;
+    public static int Probes;
+
+    [LidRPC(OnlyHost = true, LocalExecute = false)]
+    public static void Probe(int ship)
+    {
+        if (!Enter(nameof(Probe), ship)) return;
+        Probes++;
+        HostRequest(ship);
+    }
+
+    [LidRPC(ToHost = true, AllowInLobby = true)]
+    public static void HostRequest(int value)
+    {
+        if (Enter(nameof(HostRequest), value)) LastRequest = (CustomRPC.CurrentSender, value);
+    }
 
     // 模拟 Harmony 在方法入口调用生产前缀。
     private static bool Enter(string method, params object[] args)

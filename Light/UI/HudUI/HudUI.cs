@@ -1243,7 +1243,9 @@ public class HudUIWindow
         {
             foreach (var obj in _contentObjects)
             {
-                if (obj != null) Object.Destroy(obj);
+                if (obj == null) continue;
+                obj.SetActive(false);
+                Object.Destroy(obj);
             }
             _contentObjects.Clear();
             _currentY = _windowSize.y * 0.5f - 0.5f;
@@ -1334,6 +1336,23 @@ public class HudUIWindow
         {
             LightLogger.LogError("[HudUI.AddColorButton]", ex); return default;
         }
+    }
+
+    /// <summary>底栏固定在窗口下沿，页码从零开始。</summary>
+    public void AddPageFooter(int page, int pages, Action<int> select, Action close)
+    {
+        float spacing = (_windowSize.x - 0.4f) / 3f;
+        float y = -_windowSize.y * 0.5f + 0.38f;
+        void Add(int column, string label, Action action)
+        {
+            var button = HudUIButton.Create(Screen.transform, label, new Vector2(spacing - 0.14f, 0.42f), action);
+            if (button == null) return;
+            button.SetPosition(new Vector3(column * spacing, y, -1f));
+            _contentObjects.Add(button.GameObject);
+        }
+        if (page > 0) Add(-1, "上一页", () => select(page - 1));
+        Add(0, pages > 1 ? $"关闭  {page + 1}/{pages}" : "关闭", close);
+        if (page + 1 < pages) Add(1, "下一页", () => select(page + 1));
     }
 
     public void AddMargin(float height) => _currentY -= height;

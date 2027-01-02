@@ -28,14 +28,14 @@ public static class HudManager_SetHudActive
 [HarmonyPatch(typeof(TaskPanelBehaviour), nameof(TaskPanelBehaviour.SetTaskText))]
 public static class MyTaskPanelPatch
 {
-    public static void Postfix(TaskPanelBehaviour __instance)
+    public static void Postfix(TaskPanelBehaviour __instance, string __0)
     {
         if (__instance == null || __instance.taskText == null) return;
 
         var local = LightPlayer.LocalPlayer;
         if (local == null || local.Role == null) return;
 
-        string original = __instance.taskText.text;
-        __instance.taskText.text = $"<color=#{ColorUtility.ToHtmlStringRGB(local.Role.Color.ToUnityColor())}>{local.Role.Name}:\n{local.Role.IntroText}</color>\n<size=90%>{original}</size>";
+        string header = $"<color=#{ColorUtility.ToHtmlStringRGB(local.Role.Color.ToUnityColor())}>{local.Role.Name}:\n{local.Role.IntroText}</color>";
+        __instance.taskText.text = string.IsNullOrEmpty(__0) ? header : $"{header}\n<size=90%>{__0}</size>";
     }
 }

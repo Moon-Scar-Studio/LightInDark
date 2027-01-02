@@ -51,7 +51,7 @@ public static class RoleDebugPanel
     /// <summary>每页几个职业（按 ~0.65 行高算，6 个刚好塞进 5.4 高的窗口）。</summary>
     private const int PageSize = 4;
 
-    private static readonly Vector2 WindowSize = new(6.0f, 5.4f);
+    private static readonly Vector2 WindowSize = new(6.0f, 5.0f);
 
     private static GameObject? _buttonGo;
     private static GradientButton? _button;
@@ -200,7 +200,7 @@ public static class RoleDebugPanel
     {
         try
         {
-            if (_window != null)
+            if (_window?.GameObject != null)
             {
                 // 已经开着 → 再点一次就关掉
                 _window.Close();
@@ -237,12 +237,13 @@ public static class RoleDebugPanel
             w.ClearContent();
 
             var all = Roles();
-            int pages = Math.Max(1, (all.Count + PageSize - 1) / PageSize);
+            int count = _showModifiers ? ModifierRegistry.All.Count : all.Count;
+            int pages = Math.Max(1, (count + PageSize - 1) / PageSize);
             _page = Mathf.Clamp(_page, 0, pages - 1);
 
             // 顶部：当前职业
             w.AddText($"当前职业：{CurrentRoleName()}", 1.3f, TextAlignmentOptions.Center);
-            w.AddMargin(0.08f);
+            w.AddMargin(0.04f);
 
             // 【2026-11-01 合并自 `/LightInDark (2)`】附加身份（修饰器）页 ✓
             //   合并进来的 `Flash` 修饰器**没有任何职业会发放** ✗ →
@@ -250,7 +251,9 @@ public static class RoleDebugPanel
             w.AddButton(_showModifiers ? "返回职业" : "附加身份",
                 () => { _showModifiers = !_showModifiers; _page = 0; BuildContent(w); },
                 new Vector2(2.4f, 0.42f), null);
-            w.AddMargin(0.08f);
+            w.AddMargin(0.04f);
+            w.AddPageFooter(_page, pages, page => { _page = page; BuildContent(w); },
+                () => { w.Close(); _window = null; });
 
             if (_showModifiers)
             {
@@ -278,26 +281,9 @@ public static class RoleDebugPanel
                     try { c = r.Color; }
                     catch { c = LightInDark.Color.White; }
 
-                    w.AddButton(label, () => Assign(r), null, c);
+                    w.AddButton(label, () => Assign(r), new Vector2(3.8f, 0.42f), c);
                 }
             }
-
-            // 翻页（超过一页才有）
-            if (pages > 1)
-            {
-                w.AddMargin(0.05f);
-                w.AddText($"第 {_page + 1} / {pages} 页", 1.1f, TextAlignmentOptions.Center);
-                w.AddMargin(0.05f);
-
-                w.AddButton("上一页", () => { _page--; BuildContent(w); },
-                    new Vector2(1.6f, 0.45f), null);
-                w.AddButton("下一页", () => { _page++; BuildContent(w); },
-                    new Vector2(1.6f, 0.45f), null);
-            }
-
-            w.AddMargin(0.1f);
-            w.AddButton("关闭", () => { try { w.Close(); } catch { } _window = null; },
-                new Vector2(1.8f, 0.45f), null);
 
             // 简中字体（第二个 TMP 模板）
             w.ApplyCjkFont();
@@ -325,13 +311,13 @@ public static class RoleDebugPanel
                 return;
             }
 
-            foreach (var modifier in modifiers)
+            foreach (var modifier in modifiers.Skip(_page * PageSize).Take(PageSize))
             {
                 var m = modifier;   // 闭包捕获 ✓
                 bool has = me != null && ModifierManager.HasModifier(me, m.Key);
                 string label = (has ? "✔ " : "") + m.Name;
 
-                w.AddButton(label, () => ToggleModifier(m), null, null);
+                w.AddButton(label, () => ToggleModifier(m), new Vector2(3.8f, 0.38f));
             }
 
             w.AddMargin(0.06f);

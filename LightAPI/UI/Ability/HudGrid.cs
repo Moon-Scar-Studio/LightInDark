@@ -10,7 +10,6 @@ namespace LightInDark.UI.Ability
     public class HudGrid
     {
         private const int MaxColumns = 3;
-        private const float EdgeBottom = -2.3f;
 
         public static HudGrid Instance { get; private set; }
 
@@ -19,7 +18,8 @@ namespace LightInDark.UI.Ability
         private Transform _staticHolder;
         private int _nextSubPriority;
 
-        public bool IsAlive => _holder != null;
+        public bool IsAlive => _holder != null && _staticHolder != null && HudManager.Instance != null &&
+            _holder.parent == HudManager.Instance.transform;
 
         public static HudGrid Ensure()
         {
@@ -87,15 +87,24 @@ namespace LightInDark.UI.Ability
 
         public void RegisterContent(HudContent content, bool toLeft)
         {
-            if (content == null) return;
+            if (content == null || !content.IsAlive) return;
             try
             {
+                foreach (var side in _contents)
+                    if (side.Exists(c => c.Transform == content.Transform)) return;
                 _contents[toLeft ? 0 : 1].Add(content);
                 content.SetSide(toLeft);
                 content.UpdateSubPriority(_nextSubPriority++);
 
                 var parent = content.IsStaticContent ? _staticHolder : _holder;
-                if (parent != null) content.Transform.SetParent(parent, true);
+                if (parent != null && content.Transform.parent != parent)
+                {
+                    var source = content.Transform.parent;
+                    content.Transform.SetParent(parent, true);
+                    // 紧凑模式下后创建的按钮也应随网格一起缩放。
+                    if (source != _holder && source != _staticHolder)
+                        content.Transform.localScale = Vector3.Scale(content.Transform.localScale, parent.localScale);
+                }
                 // 只禁用被网格管理的按钮自身的布局驱动，保留 HUD/菜单的自适应布局。
                 var aspect = content.Transform.GetComponent<AspectPosition>();
                 if (aspect != null) aspect.enabled = false;
@@ -139,6 +148,8 @@ namespace LightInDark.UI.Ability
             }
             catch { }
 
+            int columns = Math.Clamp((int)(HudContent.EdgeRight + 0.5f), 1, MaxColumns);
+            bool inMeeting = MeetingHud.Instance != null || ExileController.Instance != null;
             for (int side = 0; side < _contents.Length; side++)
             {
                 var list = _contents[side];
@@ -146,94 +157,36 @@ namespace LightInDark.UI.Ability
 
                 list.Sort((a, b) =>
                 {
-                    int diff = b.Priority - a.Priority;
-                    if (diff == 0) diff = a.SubPriority - b.SubPriority;
-                    return diff;
+                    int group = a.LayoutGroup.CompareTo(b.LayoutGroup);
+                    if (group != 0) return group;
+                    int priority = b.Priority.CompareTo(a.Priority);
+                    return priority != 0 ? priority : a.SubPriority.CompareTo(b.SubPriority);
                 });
 
                 if (list.Count == 0) continue;
 
-                bool killButtonPlaced = false;
-                int row = 0;
-                int column = 0;
-
-                bool Visible(HudContent c)
+                int killSlot = -1;
+                int slot = 0;
+                foreach (var content in list)
                 {
-                    if (!c.IsActive) return false;
-                    bool inMeeting = MeetingHud.Instance != null || ExileController.Instance != null;
-                    if (inMeeting && (!c.IsActiveInHierarchy || !c.IsStaticContent)) return false;
-                    return true;
-                }
-
-                void ForRest(int from, Action<HudContent> action)
-                {
-                    for (int i = from; i < list.Count; i++)
-                        if (Visible(list[i])) action(list[i]);
-                }
-
-                for (int i = 0; i < list.Count; i++)
-                {
-                    var content = list[i];
-                    if (!Visible(content)) continue;
-
-                    if (content.ShouldBeInLastLine)
+                    if (!content.IsActive || !content.IsActiveInHierarchy || (inMeeting && !content.IsStaticContent)) continue;
+                    if (content.OccupiesLine)
                     {
-                        int remaining = 0;
-                        ForRest(i, _ => remaining++);
-
-                        if (remaining <= MaxColumns - column)
-                        {
-                            ForRest(i, c =>
-                            {
-                                c.CurrentPos = new Vector2(column, row);
-                                column++;
-                            });
-                        }
-                        else
-                        {
-                            float span = MaxColumns - column - 1;
-                            float gap = remaining - 1;
-
-                            // ⚠️ remaining == 1 时 gap == 0 → 下面 `span * index / gap` 会算出 **NaN 位置**
-                            //    （按钮直接消失/错位，且不会有任何报错）。
-                            //    Nebula 的 HudGrid 对 `numOfLastLineContents == 1` 有单独的兜底分支：直接放当前列。
-                            if (gap < 0.5f)
-                            {
-                                ForRest(i, c => c.CurrentPos = new Vector2(column, row));
-                            }
-                            else
-                            {
-                                if (span < 0.1f) span = Mathf.Min(gap, MaxColumns) * 0.1f;
-                                int index = 0;
-                                ForRest(i, c =>
-                                {
-                                    c.CurrentPos = new Vector2(column + span * index / gap, row);
-                                    index++;
-                                });
-                            }
-                        }
-                        break;
-                    }
-
-                    if (!killButtonPlaced && content.MarkedAsKillButtonContent)
-                    {
-                        killButtonPlaced = true;
-                        content.CurrentPos = new Vector2(0f, 1f);
+                        if (slot % columns != 0) slot = (slot / columns + 1) * columns;
+                        content.CurrentPos = new Vector2(0, slot / columns);
+                        slot += columns;
                         continue;
                     }
-
-                    content.CurrentPos = new Vector2(column, row);
-
-                    if (column < MaxColumns - 1 && !content.OccupiesLine)
+                    if (killSlot < 0 && content.MarkedAsKillButtonContent)
                     {
-                        column++;
+                        killSlot = slot + columns;
+                        content.CurrentPos = new Vector2(0, killSlot / columns);
+                        continue;
                     }
-                    else
-                    {
-                        row++;
-                        column = 0;
-                        if (row == 1 && killButtonPlaced) column = 1;
-                    }
+                    // 末行也按完整格子换行，不能压缩点击区域或覆盖击杀键。
+                    if (slot == killSlot) slot++;
+                    content.CurrentPos = new Vector2(slot % columns, slot / columns);
+                    slot++;
                 }
             }
         }
@@ -268,6 +221,7 @@ namespace LightInDark.UI.Ability
 
         public int Priority => (OccupiesLine ? 20000 : MarkedAsKillButtonContent ? 10000 : 0) + _priority;
         public int SubPriority => _subPriority;
+        internal int LayoutGroup => OccupiesLine ? 0 : MarkedAsKillButtonContent ? 1 : ShouldBeInLastLine ? 3 : 2;
 
         public bool ShouldBeInLastLine
         {
@@ -306,9 +260,8 @@ namespace LightInDark.UI.Ability
         /// ★ 第 5 批：加了**小 HUD** 分支 —— 用户开了"小 HUD"时整个按钮阵会缩到 0.72 倍，
         ///   边距也必须跟着换公式，否则缩完之后会飘到屏幕外（Nebula `HudGrid.cs:210-226`）✓
         /// </summary>
-        private static float EdgeRight => SmallHud
-            ? (3.0f / SmallHudScale) * Screen.width / Screen.height - 0.67f
-            : 3f * Screen.width / Screen.height - 0.8f;
+        internal static float EdgeRight => Math.Max(0.5f, (SmallHud ? 3f / SmallHudScale : 3f) *
+            Screen.width / Math.Max(1, Screen.height) - (SmallHud ? 0.67f : 0.8f));
 
         /// <summary>下边距（Nebula `HudContent.EdgeY` 的等价物，普通 HUD = -2.3f ✓）。</summary>
         private static float EdgeBottom => SmallHud
@@ -378,14 +331,16 @@ namespace LightInDark.UI.Ability
 
             if (CurrentPos.x < 0f) return;
 
-            if (!_placed)
+            var target = TargetLocalPos;
+            if (!_placed || Math.Abs(transform.localPosition.x - target.x) >= 0.99f ||
+                Math.Abs(transform.localPosition.y - target.y) >= 0.99f)
             {
-                transform.localPosition = TargetLocalPos;
+                transform.localPosition = target;
                 _placed = true;
             }
             else
             {
-                transform.localPosition += (TargetLocalPos - transform.localPosition) * Mathf.Clamp01(Time.deltaTime * FollowSpeed);
+                transform.localPosition += (target - transform.localPosition) * Mathf.Clamp01(Time.deltaTime * FollowSpeed);
             }
         }
     }

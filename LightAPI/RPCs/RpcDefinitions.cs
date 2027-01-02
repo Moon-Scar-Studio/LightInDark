@@ -11,7 +11,7 @@ namespace LightInDark.RPCs
     /// <summary>
     /// RPC 定义文件。使用 [LidRPC] 属性，定义即用。
     /// </summary>
-    public static class RpcDefinitions
+    public static partial class RpcDefinitions
     {
         // ═══════════════════════════════════════════════════════════════════
         //  【2026-11-01 自 D:\Coding\C#\LightInDark (2) 合并进来】
@@ -83,7 +83,7 @@ namespace LightInDark.RPCs
             Game.GameManager.Instance.Initialize();
         }
 
-        [LidRPC(LocalExecute = false)]
+        [LidRPC(ToHost = true, LocalExecute = false)]
         public static void RequestFreePlayRole(byte playerId, string roleCode)
         {
             try
@@ -234,10 +234,15 @@ namespace LightInDark.RPCs
             EventTriggers.OnPlayerRoleSet(gamePlayer.Control, gamePlayer.Role);
         }
 
-        internal static void ClearPendingRoles() => PendingRoles.Clear();
+        internal static void ClearPendingRoles()
+        {
+            PendingRoles.Clear();
+            PendingDummies.Clear();
+        }
 
         public static void FlushPendingRoles()
         {
+            FlushPendingDummies();
             if (PendingRoles.Count == 0) return;
             // 激活职业可能触发嵌套换职，只重放当前仍有效的最新记录。
             foreach (byte id in new List<byte>(PendingRoles.Keys))
@@ -838,7 +843,7 @@ namespace LightInDark.RPCs
         // ============ 职业预定（/up） ============
 
         /// <summary>玩家预定下一局强制分配的职业（发送者 → 房主处理）</summary>
-        [LidRPC(AllowInLobby = true)]
+        [LidRPC(ToHost = true, AllowInLobby = true)]
         public static void RequestPinnedRole(byte senderPlayerId, string roleName)
         {
             try
@@ -862,7 +867,7 @@ namespace LightInDark.RPCs
         }
 
         /// <summary>取消职业预定（发送者 → 房主处理）</summary>
-        [LidRPC(AllowInLobby = true)]
+        [LidRPC(ToHost = true, AllowInLobby = true)]
         public static void CancelPinnedRole(byte senderPlayerId)
         {
             try

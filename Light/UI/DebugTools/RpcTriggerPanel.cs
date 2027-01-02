@@ -27,8 +27,8 @@ namespace Light.UI.DebugTools;
 /// ═══════════════════════════════════════════════════════════════════════
 public static class RpcTriggerPanel
 {
-    private const int PageSize = 7;
-    private static readonly Vector2 WindowSize = new(6.2f, 6.4f);
+    private const int PageSize = 5;
+    private static readonly Vector2 WindowSize = new(6.2f, 5.0f);
 
     private static HudUIWindow? _window;
     private static int _frame;
@@ -65,6 +65,7 @@ public static class RpcTriggerPanel
 
     private static bool _windowOpen()
     {
+        if (_window?.GameObject == null) _window = null;
         return _window != null;
     }
 
@@ -85,7 +86,7 @@ public static class RpcTriggerPanel
     {
         try
         {
-            if (_window != null) { Close(); return; }
+            if (_windowOpen()) { Close(); return; }
             if (!ShouldShow()) return;
 
             var hud = HudManager.Instance;
@@ -135,25 +136,22 @@ public static class RpcTriggerPanel
             if (_page >= pages) _page = pages - 1;
             if (_page < 0) _page = 0;
 
-            window.AddText($"共 {_all.Count} 条 RPC，匹配 {list.Count} 条　第 {_page + 1}/{pages} 页",
+            window.AddText($"共 {_all.Count} 条 RPC，匹配 {list.Count} 条",
                 0.9f, TextAlignmentOptions.Center);
             window.AddMargin(0.05f);
 
             foreach (var rpc in list.Skip(_page * PageSize).Take(PageSize))
             {
                 var info = rpc;   // 闭包捕获 ✓
-                string tag = info.OnlyHost ? "房主" : "广播";
-                window.AddButton($"[{tag}] {info.Signature}  #{info.Hash}", () => Trigger(info),
-                    new Vector2(5.0f, 0.42f), null);
+                string tag = info.ToHost ? "发给房主" : info.OnlyHost ? "仅房主" : "广播";
+                var button = window.AddButton($"[{tag}] {info.ShortName}  #{info.Hash}", () => Trigger(info),
+                    new Vector2(5.6f, 0.42f));
+                if (button?.Text == null) continue;
+                button.Text.enableWordWrapping = false;
+                button.Text.overflowMode = TextOverflowModes.Ellipsis;
             }
 
-            window.AddMargin(0.05f);
-            window.AddButton("< 上一页", () => { if (_page > 0) { _page--; BuildContent(); } },
-                new Vector2(1.6f, 0.42f), null);
-            window.AddButton("下一页 >", () => { _page++; BuildContent(); },
-                new Vector2(1.6f, 0.42f), null);
-
-            window.AddButton("关闭", Close, new Vector2(1.4f, 0.42f), null);
+            window.AddPageFooter(_page, pages, page => { _page = page; BuildContent(); }, Close);
             window.ApplyCjkFont();
         }
         catch (Exception ex)
@@ -199,7 +197,7 @@ public static class RpcTriggerPanel
     /// <summary>每帧由 Tick 之外的输入驱动调用（窗口开着才吃键 ✓）</summary>
     internal static void HandleInput()
     {
-        if (_window == null) return;
+        if (!_windowOpen()) return;
 
         try
         {

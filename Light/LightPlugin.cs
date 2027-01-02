@@ -132,6 +132,7 @@ public partial class LightPlugin : BasePlugin
             Step("after ExtractLanguageFiles");
             Language.Load(); // 加载语言文件
             Step("after Language.Load");
+            LightInDark.UI.Ability.HudLayoutSettings.IsModalOpen = () => Light.UI.UiModalGuard.AnyOpen;
             LidRpcRegistry.ScanAndPatch(Harmony);
             LidRpcRegistry.ScanAndPatch(Harmony, typeof(LightPlugin).Assembly);
             Step("after LidRpcRegistry");

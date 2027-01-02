@@ -7,6 +7,8 @@
     <Compile Include="../../Light/Handshake/HandshakeLobbyGatePatch.cs" Link="Production/HandshakeLobbyGatePatch.cs" />
     <Compile Include="../../Light/Handshake/HandshakeModeOption.cs" Link="Production/HandshakeModeOption.cs" />
     <Compile Include="../../Light/Patches/FreePlayDummyPatch.cs" Link="Production/FreePlayDummyPatch.cs" />
+    <Compile Include="../../Light/Utilities/DummySpawner.cs" Link="Production/DummySpawner.cs" />
+    <Compile Include="../../LightAPI/RPCs/DummySync.cs" Link="Production/DummySync.cs" />
     <Compile Include="../../LightAPI/Core/ILifespan.cs" Link="Production/ILifespan.cs" />
     <Compile Include="../../LightAPI/Game/IGame.cs" Link="Production/IGame.cs" />
     <Compile Include="../../LightAPI/Game/GameManager.cs" Link="Production/GameManager.cs" />

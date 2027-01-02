@@ -52,9 +52,8 @@ namespace LightInDark.UI.Ability
                 LightLogger.Log($"[RoleButtonManager] 注册 {button.GetType().Name}（{button.Role?.CodeName ?? "?"}）→ " +
                                 $"{(hudReady ? "HUD 就绪，立即创建" : "HUD 未就绪，入队等待")}（累计 {_buttons.Count} 个）");
 
-                if (hudReady)
+                if (hudReady && HudGrid.Ensure() != null)
                 {
-                    HudGrid.Ensure();
                     button.Create();
                 }
                 else
@@ -76,7 +75,7 @@ namespace LightInDark.UI.Ability
         {
             try
             {
-                HudGrid.Ensure();
+                if (HudGrid.Ensure() == null) return;
                 LightLogger.Log($"[RoleButtonManager] HUD 就绪，补建 {_pendingHud.Count} 个待建按钮（累计 {_buttons.Count} 个）");
                 foreach (var b in _buttons.ToArray())
                 {

@@ -5,6 +5,9 @@ namespace LightInDark.UI.Ability
     /// </summary>
     public static class HudLayoutSettings
     {
+        /// <summary>由主插件提供模态窗口的输入占用状态。</summary>
+        public static System.Func<bool> IsModalOpen { get; set; }
+
         /// <summary>HUD 紧凑化：按钮阵缩到 0.72 倍。</summary>
         public static bool Compact { get; set; }
 

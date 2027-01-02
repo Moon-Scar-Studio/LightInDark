@@ -6,6 +6,7 @@ using LightInDark.Configuration;
 using LightInDark.Game;
 using Mono.Cecil;
 using UnityEngine;
+using ModGame = LightInDark.Game.GameManager;
 
 int checks = 0;
 void Check(bool condition, string message)
@@ -17,6 +18,7 @@ void Check(bool condition, string message)
 GameStartManager Reset(int players = 1)
 {
     GameModeManager.Reset();
+    FreePlayDummyPatch.Reset();
     AmongUsClient.Instance = new(); GameOptionsManager.Instance = new(); GameData.Instance = new() { PlayerCount = players };
     DebugMode.Enabled = false;
     HandshakeManager.IsEnabled = HandshakeManager.Pending = HandshakeManager.Unverified = false;
@@ -85,6 +87,8 @@ try
         "countdown reaches native FinallyBegin exactly once");
     GameModeConfigRegistrar.SelectForRound();
     Check(EndGameManager.Starts == 1, "选角阶段同步模式才启动胜负判定");
+    Check(!GameModeManager.ApplyRemote(GameModeRegistry.FreePlay) && EndGameManager.Starts == 1,
+        "同一局重复模式包不重新初始化结果和复盘");
     Check(GameModeManager.CurrentId == GameModeRegistry.FreePlay && !GameModeManager.AllowAutomaticEnd && GameModeManager.AllowRoleChanges,
         "starting preserves the freeplay allocator and runtime policy");
 
@@ -171,6 +175,8 @@ try
     var guest = new PlayerControl { PlayerId = 1 };
     PlayerControl.LocalPlayer = host;
     PlayerControl.AllPlayerControls.Add(host);
+    AmongUsClient.Instance.allClients[0].Character = host;
+    GameData.Instance.AllPlayers.Add(host.Data);
     var dummyCount = ConfigRegistry.Get(GameModeConfigRegistrar.DummyKey);
     dummyCount.SetValueSilently(5);
     FreePlayDummyPatch.Prefix();
@@ -181,13 +187,14 @@ try
     Check(PlayerControl.AllPlayerControls.Count == 1, "单人设置零假人时不生成");
     dummyCount.SetValueSilently(5);
     Begin(gsm);
-    AmongUsClient.Instance.allClients.Add(2);
+    AmongUsClient.Instance.allClients.Add(new());
     FreePlayDummyPatch.Prefix();
     Check(PlayerControl.AllPlayerControls.Count == 1, "倒计时中新连接未生成角色也不会生成假人");
     PlayerControl.AllPlayerControls.Add(guest);
+    AmongUsClient.Instance.allClients[1].Character = guest;
     FreePlayDummyPatch.Prefix();
-    Check(PlayerControl.AllPlayerControls.Count == 2, "双开自由模式不自动生成假人");
-    var manager = GameManager.Instance;
+    Check(PlayerControl.AllPlayerControls.Count == 2, "双开加载阶段仅保留真人");
+    var manager = ModGame.Instance;
     PlayerControl.LocalPlayer = null;
     var assigned = manager.GetPlayer(guest.PlayerId);
     assigned.Role = "crewmate";
@@ -208,16 +215,18 @@ try
     PlayerControl.LocalPlayer = replacement;
     Check(manager.LocalPlayer.Control == replacement && manager.LocalPlayer.Role == null, "复用玩家编号不继承旧职业");
     PlayerControl.LocalPlayer = host;
-    AmongUsClient.Instance.allClients.Remove(2);
+    AmongUsClient.Instance.allClients.RemoveAt(1);
     FreePlayDummyPatch.Prefix();
     FreePlayDummyPatch.Prefix();
     Check(PlayerControl.AllPlayerControls.Count(p => p.isDummy) == 5, "单人只补齐目标数量，不重复生成");
     var previousHost = manager.LocalPlayer;
     previousHost.Role = "jester";
     manager.Release();
-    var nextHost = GameManager.Instance.LocalPlayer;
+    var nextHost = ModGame.Instance.LocalPlayer;
     Check(previousHost.Released && LightInDark.RPCs.RpcDefinitions.PendingCleared && nextHost != previousHost &&
           nextHost.Control == host && nextHost.Role == null, "连续开局复用玩家对象时清空职业和挂起消息");
+
+    DummyTests.Run(Check);
 
     if (args.Length > 0)
     {
@@ -233,6 +242,18 @@ try
             "compiled availability refresh runs before handshake disabling");
         Check(PriorityOf(patch.FullName, "BeginGamePrefix") == 0, "compiled start check runs after preset loading");
         Check(!module.Types.Any(t => t.Name == "DebugMinPlayersPatch"), "no legacy debug patch overwrites freeplay minimum");
+        var dummy = module.GetType("Light.Patches.FreePlayDummyPatch");
+        foreach (var (name, target) in new[] { ("Prefix", "FinallyBegin"), ("StartBatch", "StartGame"), ("Tick", "FixedUpdate") })
+            Check(dummy.Methods.Single(m => m.Name == name).CustomAttributes.Any(a => a.AttributeType.Name == "HarmonyPatch" &&
+                Equals(a.ConstructorArguments[1].Value, target)), $"假人补丁挂点：{target}");
+        foreach (var name in new[] { "CheckReady", "ConfirmReady" })
+        {
+            var rpc = dummy.Methods.Single(m => m.Name == name).CustomAttributes.Single(a => a.AttributeType.Name == "LidRPCAttribute");
+            Check(rpc.Properties.Any(p => p.Name == "LocalExecute" && Equals(p.Argument.Value, false)) &&
+                rpc.Properties.Any(p => p.Name == "ToHost" && Equals(p.Argument.Value, true)) == (name == "ConfirmReady") &&
+                rpc.Properties.Any(p => p.Name == "OnlyHost" && Equals(p.Argument.Value, true)) == (name == "CheckReady"),
+                $"就绪 RPC 发送权限和远端执行：{name}");
+        }
     }
     Console.WriteLine($"Lobby regression: {checks} checks passed.");
 }

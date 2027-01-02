@@ -56,6 +56,7 @@ public static class GameModeManager
     public static bool AllowAutomaticEnd => Current?.AllowAutomaticEnd ?? true;
     public static bool AllowRoleChanges => Current?.AllowRoleChanges ?? false;
     public static bool IsRoundActive { get; private set; }
+    private static bool _roundModeReceived;
     public static event Action<string> ModeChanged;
 
     public static bool Select(string id)
@@ -71,8 +72,12 @@ public static class GameModeManager
         // 客户端要接受"开局后才到"的模式同步：房主在 IsRoundActive 时不会发 Select，
         // 所以不会有开局后改模式的包；这里若拒绝，晚加入/晚到的客户端会整局停在 Standard。
         if (GameModeRegistry.Get(id) == null) return false;
+        bool started = AmongUsClient.Instance.GameState == InnerNet.InnerNetClient.GameStates.Started;
+        // 大厅预同步不能代替正式同步，同一局的重复包也不能清空复盘和胜负结果。
+        if (started && _roundModeReceived && CurrentId == id) return false;
         CurrentId = id;
-        if (AmongUsClient.Instance.GameState == InnerNet.InnerNetClient.GameStates.Started)
+        _roundModeReceived = started;
+        if (started)
             EndGameManager.OnNewGameStart();
         ModeChanged?.Invoke(id);
         return true;
@@ -86,6 +91,7 @@ public static class GameModeManager
     }
     public static void EndRound()
     {
+        _roundModeReceived = false;
         bool wasActive = IsRoundActive;
         IsRoundActive = false;
         try { if (wasActive) Current?.OnEnded?.Invoke(); }

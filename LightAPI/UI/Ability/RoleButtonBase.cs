@@ -157,6 +157,7 @@ namespace LightInDark.UI.Ability
             }
             catch (Exception ex)
             {
+                DestroyUI();
                 LightLogger.LogError("[RoleButtonBase.Create]", ex);
             }
         }
@@ -534,6 +535,7 @@ namespace LightInDark.UI.Ability
         {
             try
             {
+                if (HudLayoutSettings.IsModalOpen?.Invoke() == true) return true;
                 if (Minigame.Instance != null) return true;
                 if (MeetingHud.Instance != null && !_config.AllowDuringMeeting) return true;
                 if (MapBehaviour.Instance != null && MapBehaviour.Instance.IsOpen) return true;
